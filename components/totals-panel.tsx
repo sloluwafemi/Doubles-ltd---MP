@@ -105,8 +105,10 @@ export function TotalsPanel({
           <Input
             type="number"
             min="0"
-            value={receiptDiscountValue}
+            step="0.01"
+            value={receiptDiscountValue === 0 ? "" : receiptDiscountValue}
             onChange={(e) => onReceiptDiscountValueChange(Number.parseFloat(e.target.value) || 0)}
+            placeholder="0"
             className="flex-1 focus-visible:ring-1 focus-visible:ring-[#7C3AED]"
           />
         </div>
@@ -125,8 +127,10 @@ export function TotalsPanel({
           id="vatPercent"
           type="number"
           min="0"
-          value={vatPercent}
+          step="0.01"
+          value={vatPercent === 0 ? "" : vatPercent}
           onChange={(e) => onVatPercentChange(Number.parseFloat(e.target.value) || 0)}
+          placeholder="0"
           className="focus-visible:ring-1 focus-visible:ring-[#7C3AED]"
         />
         <div className="flex justify-between items-center text-sm text-muted-foreground">
@@ -141,19 +145,18 @@ export function TotalsPanel({
         <span>{formatCurrencyNGN(totals.total)}</span>
       </div>
 
-      {/* Amount Received */}
+      {/* Amount Received — show empty when 0 */}
       <div className="space-y-2">
         <Label htmlFor="amountReceived" className="text-sm font-medium">
           Amount Received
         </Label>
         <Input
           id="amountReceived"
-          value={formatCurrencyNGN(amountReceived)}
-          onChange={(e) =>
-            onAmountReceivedChange(
-              Number.isNaN(parseCurrencyNGN(e.target.value)) ? 0 : parseCurrencyNGN(e.target.value),
-            )
-          }
+          type="number"
+          step="0.01"
+          value={amountReceived === 0 ? "" : amountReceived}
+          onChange={(e) => onAmountReceivedChange(parseFloat(e.target.value || "0"))}
+          placeholder="0"
           className="focus-visible:ring-1 focus-visible:ring-[#7C3AED]"
         />
       </div>
@@ -216,13 +219,14 @@ export function TotalsPanel({
               <Input
                 inputMode="decimal"
                 type="text"
-                value={formatCurrencyNGN(split.amount)}
+                value={split.amount === 0 ? "" : formatCurrencyNGN(split.amount)}
                 onChange={(e) =>
                   updatePaymentSplit(index, {
                     amount:
                       Number.isNaN(parseCurrencyNGN(e.target.value)) ? 0 : parseCurrencyNGN(e.target.value),
                   })
                 }
+                placeholder="0"
                 className="flex-1 focus-visible:ring-1 focus-visible:ring-[#7C3AED]"
               />
 

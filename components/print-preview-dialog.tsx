@@ -1,10 +1,9 @@
 "use client"
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Button } from "@/components/ui/button"
-import { Printer, Download } from "lucide-react"
 import { formatCurrencyNGN } from "@/lib/currency"
 import { useToast } from "@/hooks/use-toast"
+import Image from "next/image"
 
 interface PrintPreviewDialogProps {
   open: boolean
@@ -16,25 +15,27 @@ interface PrintPreviewDialogProps {
 export function PrintPreviewDialog({ open, onOpenChange, receipt, settings }: PrintPreviewDialogProps) {
   const { toast } = useToast()
 
-  const handlePrint = () => {
-    window.print()
-  }
-
-  const handleDownloadPDF = () => {
-    toast({ title: "PDF download coming soon", description: "This feature will be available in a future update." })
-  }
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Print Preview</DialogTitle>
+          <DialogTitle>Preview</DialogTitle>
         </DialogHeader>
 
-        <div className="print:p-0 p-8 bg-white text-black print:shadow-none shadow-lg">
+        <div id="print-area" className="print:p-0 p-8 bg-white text-black print:shadow-none shadow-lg">
           {/* Header */}
           <div className="text-center mb-6">
-            <h1 className="text-xl font-bold">{settings.logoText}</h1>
+            {/* Logo */}
+            <div className="flex justify-center">
+              <Image
+                src="/belfiore logo.png"
+                alt={settings?.businessName || "BEL FIORE"}
+                width={200}
+                height={200}
+                className="h-12 w-auto"
+                priority
+              />
+            </div>
             <div className="text-sm mt-2">
               <div>Receipt No: {receipt.receiptNo}</div>
               <div>Date: {new Date(receipt.date).toLocaleString()}</div>
@@ -118,34 +119,22 @@ export function PrintPreviewDialog({ open, onOpenChange, receipt, settings }: Pr
             {receipt.reference && <div>Reference: {receipt.reference}</div>}
           </div>
 
-          {/* Signature Lines */}
-          <div className="grid grid-cols-2 gap-8 mt-12">
-            <div>
-              <div className="border-t border-gray-400 pt-2">
-                <div className="text-center">Client's Signature & Date</div>
+          {/* Signature Lines (only BELFIORE side) */}
+          <div className="mt-12 flex justify-end">
+            <div className="text-center">
+              <div className="h-10 flex items-end justify-center">
+                <div className="font-semibold uppercase tracking-wider">
+                  {settings?.signatureRight || "BELFIORE"}
+                </div>
               </div>
-            </div>
-            <div>
               <div className="border-t border-gray-400 pt-2">
-                <div className="text-center">For: {settings.businessName}</div>
+                <div>For: {settings.businessName}</div>
               </div>
             </div>
           </div>
 
           {/* Footer */}
-          <div className="text-center mt-8 text-sm">Thanks for your Business</div>
-        </div>
-
-        {/* Dialog Actions */}
-        <div className="flex justify-end gap-2 mt-4 print:hidden">
-          <Button onClick={handleDownloadPDF} variant="outline">
-            <Download className="w-4 h-4 mr-2" />
-            Download PDF
-          </Button>
-          <Button onClick={handlePrint} className="bg-[#7C3AED] hover:bg-[#7C3AED]/90">
-            <Printer className="w-4 h-4 mr-2" />
-            Print
-          </Button>
+          <div className="text-center mt-8 text-sm"></div>
         </div>
       </DialogContent>
     </Dialog>

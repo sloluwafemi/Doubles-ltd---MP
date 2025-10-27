@@ -1,9 +1,10 @@
 "use client"
 
+import Image from "next/image"
+import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Moon, Sun } from "lucide-react"
 import { useTheme } from "next-themes"
-import Link from "next/link"
 
 interface StickyNavProps {
   activeSection: string
@@ -24,7 +25,17 @@ export function StickyNav({ activeSection, onSectionClick }: StickyNavProps) {
       <div className="max-w-5xl mx-auto px-4 py-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-6">
-            <div className="font-semibold text-lg text-[#7C3AED]">MyProof</div>
+            {/* Brand logo (replaces "MyProof" text) */}
+            <Link href="/" className="flex items-center">
+              <Image
+                src="/Belfiore logo.png"     // put your logo file in /public (e.g., public/myproof-logo.svg)
+                alt="MyProof"
+                width={150}
+                height={70}
+                priority
+                className="h-7 w-auto"
+              />
+            </Link>
 
             {/* Desktop nav */}
             <div className="hidden md:flex items-center gap-1">

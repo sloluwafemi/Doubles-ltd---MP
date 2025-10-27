@@ -7,6 +7,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Mail, MessageCircle, X, Download } from "lucide-react"
 import { formatCurrencyNGN } from "@/lib/currency"
 import { computeTotals, type Receipt } from "@/lib/totals"
+import Image from "next/image"                          // ⬅️ added
+import { loadSettings } from "@/lib/storage"            // ⬅️ added
 
 interface RightDrawerProps {
   open: boolean
@@ -17,46 +19,56 @@ interface RightDrawerProps {
 export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
   if (!receipt) return null
 
-  // ---- SAFER TOTALS: fall back to item.amount math when computeTotals doesn’t match saved rows ----
-  const computed = computeTotals(
-    receipt.items,
-    receipt.receiptDiscountValue,
-    receipt.receiptDiscountType,
-    receipt.vatPercent,
-  )
+  const settings = loadSettings()
 
-  const derivedSubtotal = (receipt.items || []).reduce((sum, it: any) => {
-    const byAmount = Number(it?.amount ?? 0)
-    const byCalc = Number(it?.qty ?? 0) * Number(it?.unitPrice ?? 0)
-    // prefer explicit 'amount' if present, else qty*unitPrice
-    return sum + (isFinite(byAmount) && byAmount > 0 ? byAmount : byCalc)
-  }, 0)
+  // ---------- Prefer backend-saved numbers; otherwise recompute with safe fallback ----------
+  const isNum = (v: any) => typeof v === "number" && Number.isFinite(v)
 
-  const needFallback =
-    !isFinite(Number(computed.total)) ||
-    (Number(computed.total) <= 0 && derivedSubtotal > 0)
+  // If the backend stored these, trust them first.
+  const savedTotalsAvailable = isNum((receipt as any).total) && isNum((receipt as any).subtotal)
+  let totals: { subtotal: number; discount: number; vat: number; total: number }
 
-  let totals = computed
-  if (needFallback) {
-    const discType = receipt.receiptDiscountType || "percent"
-    const discVal = Number(receipt.receiptDiscountValue || 0)
-    const vatPct = Number(receipt.vatPercent || 0)
-
-    const discount =
-      discType === "percent" ? (derivedSubtotal * discVal) / 100 : discVal
-
-    const base = Math.max(0, derivedSubtotal - discount)
-    const vat = (vatPct / 100) * base
-    const total = Math.max(0, base + vat)
-
+  if (savedTotalsAvailable) {
     totals = {
-      subtotal: derivedSubtotal,
-      discount,
-      vat,
-      total,
+      subtotal: (receipt as any).subtotal,
+      discount: isNum((receipt as any).discount) ? (receipt as any).discount : 0,
+      vat: isNum((receipt as any).vat) ? (receipt as any).vat : 0,
+      total: (receipt as any).total,
+    }
+  } else {
+    // Compute from item rows + receipt-level fields
+    const computed = computeTotals(
+      receipt.items,
+      receipt.receiptDiscountValue,
+      receipt.receiptDiscountType,
+      receipt.vatPercent,
+    )
+
+    // Fallback if for any reason the computed total is invalid
+    const derivedSubtotal = (receipt.items || []).reduce((sum, it: any) => {
+      const byAmount = Number(it?.amount ?? 0)
+      const byCalc = Number(it?.qty ?? 0) * Number(it?.unitPrice ?? 0)
+      return sum + (isFinite(byAmount) && byAmount > 0 ? byAmount : byCalc)
+    }, 0)
+
+    const needFallback = !isFinite(Number(computed.total)) || (Number(computed.total) <= 0 && derivedSubtotal > 0)
+
+    if (needFallback) {
+      const discType = receipt.receiptDiscountType || "percent"
+      const discVal = Number(receipt.receiptDiscountValue || 0)
+      const vatPct = Number(receipt.vatPercent || 0)
+
+      const discount = discType === "percent" ? (derivedSubtotal * discVal) / 100 : discVal
+      const base = Math.max(0, derivedSubtotal - discount)
+      const vat = (vatPct / 100) * base
+      const total = Math.max(0, base + vat)
+
+      totals = { subtotal: derivedSubtotal, discount, vat, total }
+    } else {
+      totals = computed
     }
   }
-  // -----------------------------------------------------------------------------------------------
+  // ------------------------------------------------------------------------------------------
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -101,90 +113,168 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
     `NGN ${Number(n || 0).toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
   const downloadPdf = async () => {
-    const [{ jsPDF }, autoTableMod] = await Promise.all([import("jspdf"), import("jspdf-autotable")])
-    const autoTable = (autoTableMod as any).default
+  const [{ jsPDF }, autoTableMod] = await Promise.all([
+    import("jspdf"),
+    import("jspdf-autotable"),
+  ]);
+  const autoTable = (autoTableMod as any).default;
 
-    const doc = new jsPDF({ unit: "pt" })
-    const margin = 48
-    const pageWidth = doc.internal.pageSize.getWidth()
-    const contentWidth = pageWidth - margin * 2
-    let y = margin
+  // --- helpers: fetch image from /public -> dataURL (robust to spaces/case) ---
+  const fetchDataUrl = async (path: string) => {
+    const res = await fetch(encodeURI(path));
+    if (!res.ok) throw new Error(`fetch failed: ${path}`);
+    const blob = await res.blob();
+    const reader = new FileReader();
+    return await new Promise<string>((resolve, reject) => {
+      reader.onloadend = () => resolve(reader.result as string);
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+  };
 
-    doc.setFont("helvetica", "bold")
-    doc.setFontSize(20)
-    doc.text("Receipt", margin, y)
-    y += 28
-
-    doc.setFont("helvetica", "normal")
-    doc.setFontSize(11)
-    ;[
-      `Receipt No: ${receipt.receiptNo || "-"}`,
-      `Date: ${new Date(receipt.date).toLocaleString()}`,
-      `Client: ${receipt.clientName || "-"}`,
-      `Status: ${receipt.status || "-"}`,
-    ].forEach((l) => {
-      doc.text(l, margin, y)
-      y += 16
-    })
-    y += 6
-
-    autoTable(doc, {
-      startY: y,
-      head: [["Description", "Qty", "Amount"]],
-      body: receipt.items.map((it) => [
-        it.description || "",
-        String(it.qty ?? 0),
-        pdfMoney(Number(it.amount ?? 0) || (Number(it.qty || 0) * Number(it.unitPrice || 0))),
-      ]),
-      styles: { font: "helvetica", fontSize: 10, cellPadding: 6 },
-      headStyles: { fillColor: [245, 245, 245], textColor: 0, halign: "left" },
-      columnStyles: { 1: { halign: "right", cellWidth: 60 }, 2: { halign: "right", cellWidth: 120 } },
-      theme: "grid",
-      margin: { left: margin, right: margin },
-      tableWidth: contentWidth,
-    })
-    y = (doc as any).lastAutoTable.finalY + 18
-
-    const totalsRows: Array<[string, string]> = [
-      ["Subtotal:", pdfMoney(totals.subtotal)],
-      ...(totals.discount > 0 ? [["Discount:", `- ${pdfMoney(totals.discount)}`]] : []),
-      ...(totals.vat > 0 ? [["VAT:", pdfMoney(totals.vat)]] : []),
-      ["Total:", pdfMoney(totals.total)],
-      ["Amount Received:", pdfMoney(receipt.amountReceived || 0)],
-      ["Balance:", pdfMoney((totals.total || 0) - (receipt.amountReceived || 0))],
-    ]
-
-    const totalsTableWidth = Math.min(320, contentWidth)
-    autoTable(doc, {
-      startY: y,
-      head: [["", ""]],
-      body: totalsRows,
-      styles: { font: "helvetica", fontSize: 11, cellPadding: 6 },
-      theme: "plain",
-      columnStyles: { 0: { halign: "left" }, 1: { halign: "right" } },
-      margin: { left: pageWidth - margin - totalsTableWidth, right: margin },
-      tableWidth: totalsTableWidth,
-      didParseCell: (data: any) => {
-        if (data.section === "body" && totalsRows[data.row.index][0] === "Total:") {
-          data.cell.styles.fontStyle = "bold"
-        }
-      },
-    })
-    y = (doc as any).lastAutoTable.finalY + 18
-
-    if (receipt.amountInWords) {
-      doc.setFont("helvetica", "bold")
-      doc.setFontSize(12)
-      doc.text("Amount in Words:", margin, y)
-      y += 16
-      doc.setFont("helvetica", "normal")
-      const text = doc.splitTextToSize(receipt.amountInWords.toLowerCase(), contentWidth)
-      doc.text(text, margin, y)
+  const tryLoadLogo = async () => {
+    // Try a few likely filenames (you can trim this if you know the exact one)
+    const candidates = [
+      "/Belfiore logo.png",
+      
+    ];
+    for (const p of candidates) {
+      try {
+        const dataUrl = await fetchDataUrl(p);
+        // Guess format from extension (defaults to PNG)
+        const fmt = p.toLowerCase().endsWith(".jpg") || p.toLowerCase().endsWith(".jpeg") ? "JPEG" : "PNG";
+        return { dataUrl, fmt: fmt as "PNG" | "JPEG" };
+      } catch {
+        /* try next */
+      }
     }
+    return null;
+  };
+  // ---------------------------------------------------------------------------
 
-    const filename = `Receipt_${receipt.receiptNo || "myproof"}.pdf`
-    doc.save(filename)
+  const doc = new jsPDF({ unit: "pt" });
+  const margin = 48;
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const contentWidth = pageWidth - margin * 2;
+  let y = margin;
+
+  // Logo (top-left). Safe if it fails → we just continue.
+  try {
+    const logo = await tryLoadLogo();
+    if (logo) {
+      const logoW = 140;
+      // jsPDF can auto-scale, we don't know original size here; use a modest height
+      const logoH = 40;
+      doc.addImage(logo.dataUrl, logo.fmt, margin, y - 12, logoW, logoH);
+      y += logoH + 8;
+    }
+  } catch {
+    /* ignore */
   }
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(20);
+  doc.text("Receipt", margin, y);
+  y += 28;
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(11);
+  [
+    `Receipt No: ${receipt.receiptNo || "-"}`,
+    `Date: ${new Date(receipt.date).toLocaleString()}`,
+    `Client: ${receipt.clientName || "-"}`,
+    `Status: ${receipt.status || "-"}`,
+  ].forEach((l) => {
+    doc.text(l, margin, y);
+    y += 16;
+  });
+  y += 6;
+
+  autoTable(doc, {
+    startY: y,
+    head: [["Description", "Qty", "Amount"]],
+    body: receipt.items.map((it: any) => [
+      it.description || "",
+      String(it.qty ?? 0),
+      pdfMoney(
+        Number(it.amount ?? 0) ||
+          Number(it.qty || 0) * Number(it.unitPrice || 0)
+      ),
+    ]),
+    styles: { font: "helvetica", fontSize: 10, cellPadding: 6 },
+    headStyles: { fillColor: [245, 245, 245], textColor: 0, halign: "left" },
+    columnStyles: { 1: { halign: "right", cellWidth: 60 }, 2: { halign: "right", cellWidth: 120 } },
+    theme: "grid",
+    margin: { left: margin, right: margin },
+    tableWidth: contentWidth,
+  });
+  y = (doc as any).lastAutoTable.finalY + 18;
+
+  const totalsRows: Array<[string, string]> = [
+    ["Subtotal:", pdfMoney(totals.subtotal)],
+    ...(totals.discount > 0 ? [["Discount:", `- ${pdfMoney(totals.discount)}`]] : []),
+    ...(totals.vat > 0 ? [["VAT:", pdfMoney(totals.vat)]] : []),
+    ["Total:", pdfMoney(totals.total)],
+    ["Amount Received:", pdfMoney(receipt.amountReceived || 0)],
+    ["Balance:", pdfMoney((totals.total || 0) - (receipt.amountReceived || 0))],
+  ];
+
+  const totalsTableWidth = Math.min(320, contentWidth);
+  autoTable(doc, {
+    startY: y,
+    head: [["", ""]],
+    body: totalsRows,
+    styles: { font: "helvetica", fontSize: 11, cellPadding: 6 },
+    theme: "plain",
+    columnStyles: { 0: { halign: "left" }, 1: { halign: "right" } },
+    margin: { left: pageWidth - margin - totalsTableWidth, right: margin },
+    tableWidth: totalsTableWidth,
+    didParseCell: (data: any) => {
+      if (data.section === "body" && totalsRows[data.row.index][0] === "Total:") {
+        data.cell.styles.fontStyle = "bold";
+      }
+    },
+  });
+  y = (doc as any).lastAutoTable.finalY + 18;
+
+  if (receipt.amountInWords) {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(12);
+    doc.text("Amount in Words:", margin, y);
+    y += 16;
+    doc.setFont("helvetica", "normal");
+    const text = doc.splitTextToSize(
+      receipt.amountInWords.toLowerCase(),
+      contentWidth
+    );
+    doc.text(text, margin, y);
+    y += text.length * 14;
+  }
+
+  // Signature block (bottom-right)
+  const sigTop = Math.max(y + 40, pageHeight - margin - 90);
+  const sigBlockWidth = 240;
+  const sigX = pageWidth - margin - sigBlockWidth;
+  let sy = sigTop;
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(12);
+  doc.text("BELFIORE", sigX + sigBlockWidth / 2, sy, { align: "center" });
+  sy += 8;
+
+  doc.setDrawColor(160);
+  doc.line(sigX, sy, sigX + sigBlockWidth, sy);
+  sy += 16;
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(11);
+  doc.text("For: BELFIORE", sigX + sigBlockWidth / 2, sy, { align: "center" });
+
+  const filename = `Receipt_${receipt.receiptNo || "myproof"}.pdf`;
+  doc.save(filename);
+};
+
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -220,154 +310,124 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
           </div>
         </SheetHeader>
 
-        {/* Body — unchanged */}
-        <div className="px-6 py-5 space-y-6">
-          {/* Receipt Info */}
-          <div className="space-y-3">
-            <h3 className="font-medium">Receipt Information</h3>
-            <div className="grid grid-cols-2 gap-4 text-sm">
-              <div>
-                <span className="text-muted-foreground">Receipt No:</span>
-                <div className="font-mono">{receipt.receiptNo}</div>
-              </div>
-              <div>
-                <span className="text-muted-foreground">Date:</span>
-                <div>{new Date(receipt.date).toLocaleString()}</div>
-              </div>
-              <div>
-                <span className="text-muted-foreground">Branch:</span>
-                <div>{receipt.branch}</div>
-              </div>
-              <div>
-                <span className="text-muted-foreground">Handled By:</span>
-                <div>{receipt.handledBy}</div>
-              </div>
-              <div className="col-span-2">
-                <span className="text-muted-foreground">Status:</span>
-                <div className="mt-1">
-                  <Badge className={getStatusColor(receipt.status)}>{receipt.status}</Badge>
-                </div>
+        {/* Body — now mirrors the print preview layout */}
+        <div className="px-6 py-6">
+          {/* Header (logo + meta) */}
+          <div className="text-center mb-6">
+            <div className="flex justify-center">
+              <Image
+                src="/belfiore logo.png"
+                alt={settings?.businessName || "BEL FIORE"}
+                width={200}
+                height={200}
+                className="h-12 w-auto"
+                priority
+              />
+            </div>
+            <div className="text-sm mt-2">
+              <div>Receipt No: {receipt.receiptNo}</div>
+              <div>Date: {new Date(receipt.date).toLocaleString()}</div>
+              <div>Branch: {receipt.branch}</div>
+              <div className="mt-1">
+                <Badge className={getStatusColor(receipt.status)}>{receipt.status}</Badge>
               </div>
             </div>
           </div>
 
           {/* Client Info */}
-          <div className="space-y-3">
-            <h3 className="font-medium">Client Information</h3>
-            <div className="space-y-2 text-sm">
-              <div>
-                <span className="text-muted-foreground">Name:</span>
-                <div>{receipt.clientName}</div>
-              </div>
-              {receipt.clientAddress && (
-                <div>
-                  <span className="text-muted-foreground">Address:</span>
-                  <div>{receipt.clientAddress}</div>
-                </div>
-              )}
-              {receipt.clientPhone && (
-                <div>
-                  <span className="text-muted-foreground">Phone:</span>
-                  <div>{receipt.clientPhone}</div>
-                </div>
-              )}
-              {receipt.clientEmail && (
-                <div>
-                  <span className="text-muted-foreground">Email:</span>
-                  <div>{receipt.clientEmail}</div>
-                </div>
-              )}
-              {receipt.clientId && (
-                <div>
-                  <span className="text-muted-foreground">Client ID:</span>
-                  <div>{receipt.clientId}</div>
-                </div>
-              )}
-            </div>
+          <div className="mb-6">
+            <div className="font-semibold">Client&apos;s Name &amp; Address:</div>
+            <div>{receipt.clientName}</div>
+            {receipt.clientAddress && <div>{receipt.clientAddress}</div>}
+            {receipt.clientPhone && <div>Phone: {receipt.clientPhone}</div>}
+            {receipt.clientEmail && <div>Email: {receipt.clientEmail}</div>}
+            {receipt.clientId && <div>Client ID / MRN: {receipt.clientId}</div>}
           </div>
 
-          {/* Items */}
-          <div className="space-y-3">
-            <h3 className="font-medium">Items</h3>
-            <div className="border rounded-lg overflow-hidden overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="text-xs">Description</TableHead>
-                    <TableHead className="text-xs text-right">Qty</TableHead>
-                    <TableHead className="text-xs text-right">Amount</TableHead>
+          {/* Items Table (S/N like print) */}
+          <div className="border rounded-lg overflow-hidden overflow-x-auto mb-6">
+            <Table>
+              <TableHeader>
+                <TableRow className="bg-muted/50">
+                  <TableHead className="text-xs w-14">S/N</TableHead>
+                  <TableHead className="text-xs">DESCRIPTION</TableHead>
+                  <TableHead className="text-xs text-right w-20">QTY</TableHead>
+                  <TableHead className="text-xs text-right w-36">AMOUNT (₦)</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {receipt.items.map((item, idx) => (
+                  <TableRow key={item.id ?? idx}>
+                    <TableCell className="text-sm">{idx + 1}</TableCell>
+                    <TableCell className="text-sm">{item.description}</TableCell>
+                    <TableCell className="text-sm text-right">{item.qty}</TableCell>
+                    <TableCell className="text-sm text-right">
+                      {formatCurrencyNGN(item.amount ?? (Number(item.qty || 0) * Number(item.unitPrice || 0)))}
+                    </TableCell>
                   </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {receipt.items.map((item) => (
-                    <TableRow key={item.id}>
-                      <TableCell className="text-sm">{item.description}</TableCell>
-                      <TableCell className="text-sm text-right">{item.qty}</TableCell>
-                      <TableCell className="text-sm text-right">{formatCurrencyNGN(item.amount)}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+
+          {/* Totals (same order/labels as print) */}
+          <div className="mb-6">
+            <div className="flex justify-between">
+              <span>Subtotal:</span>
+              <span>{formatCurrencyNGN(totals.subtotal)}</span>
+            </div>
+            {totals.discount > 0 && (
+              <div className="flex justify-between">
+                <span>Discount:</span>
+                <span>-{formatCurrencyNGN(totals.discount)}</span>
+              </div>
+            )}
+            {totals.vat > 0 && (
+              <div className="flex justify-between">
+                <span>VAT/TAX:</span>
+                <span>{formatCurrencyNGN(totals.vat)}</span>
+              </div>
+            )}
+            <div className="flex justify-between font-bold text-lg border-t pt-2">
+              <span>TOTAL:</span>
+              <span>{formatCurrencyNGN(totals.total)}</span>
             </div>
           </div>
 
-          {/* Totals */}
-          <div className="space-y-3">
-            <h3 className="font-medium">Totals</h3>
-            <div className="space-y-2 text-sm">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Subtotal:</span>
-                <span>{formatCurrencyNGN(totals.subtotal)}</span>
-              </div>
-              {totals.discount > 0 && (
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Discount:</span>
-                  <span>-{formatCurrencyNGN(totals.discount)}</span>
-                </div>
-              )}
-              {totals.vat > 0 && (
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">VAT:</span>
-                  <span>{formatCurrencyNGN(totals.vat)}</span>
-                </div>
-              )}
-              <div className="flex justify-between font-semibold text-base border-t pt-2">
-                <span>Total:</span>
-                <span>{formatCurrencyNGN(totals.total)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Amount Received:</span>
-                <span>{formatCurrencyNGN(receipt.amountReceived)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Balance:</span>
-                <span className={totals.total - receipt.amountReceived > 0 ? "text-red-600" : "text-green-600"}>
-                  {formatCurrencyNGN(totals.total - receipt.amountReceived)}
-                </span>
+          {/* Amount in Words */}
+          {receipt.amountInWords && (
+            <div className="mb-6">
+              <div className="font-semibold">Amount in Words:</div>
+              <div className="capitalize">{receipt.amountInWords}</div>
+            </div>
+          )}
+
+          {/* Payment Info (to mirror print wording) */}
+          <div className="mb-6">
+            <div className="flex items-center gap-4 mb-2">
+              <span className="font-semibold">Mode of Payment:</span>
+              <div className="flex gap-4 text-sm text-muted-foreground">
+                <span>Cheque ☐</span>
+                <span>Cash ☐</span>
+                <span>Transfer ☐</span>
+                <span>POS ☐</span>
               </div>
             </div>
+            <div>Selected: {receipt.paymentMethod}</div>
+            {receipt.reference && <div>Reference: {receipt.reference}</div>}
           </div>
 
-          {/* Payment Info */}
-          <div className="space-y-3">
-            <h3 className="font-medium">Payment Information</h3>
-            <div className="space-y-2 text-sm">
-              <div>
-                <span className="text-muted-foreground">Payment Method:</span>
-                <div>{receipt.paymentMethod}</div>
+          {/* Signature (right side only, like print preview) */}
+          <div className="mt-12 flex justify-end">
+            <div className="text-center">
+              <div className="h-10 flex items-end justify-center">
+                <div className="font-semibold uppercase tracking-wider">
+                  {settings?.signatureRight || "BELFIORE"}
+                </div>
               </div>
-              {receipt.reference && (
-                <div>
-                  <span className="text-muted-foreground">Reference:</span>
-                  <div>{receipt.reference}</div>
-                </div>
-              )}
-              {receipt.amountInWords && (
-                <div>
-                  <span className="text-muted-foreground">Amount in Words:</span>
-                  <div className="capitalize">{receipt.amountInWords}</div>
-                </div>
-              )}
+              <div className="border-t border-gray-400 pt-2">
+                <div>For: {settings?.businessName || "BEL FIORE"}</div>
+              </div>
             </div>
           </div>
         </div>

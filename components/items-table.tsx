@@ -4,7 +4,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Plus, Trash2 } from "lucide-react"
-import { formatCurrencyNGN, parseCurrencyNGN } from "@/lib/currency"
+import { formatCurrencyNGN } from "@/lib/currency"
 import { computeLineAmount, type LineItem } from "@/lib/totals"
 
 interface ItemsTableProps {
@@ -92,7 +92,7 @@ export function ItemsTable({ items, onItemsChange, serviceCatalog }: ItemsTableP
               <TableRow key={item.id} className="hover:bg-muted/30 transition-colors duration-200">
                 <TableCell className="text-center font-mono text-sm text-muted-foreground">{index + 1}</TableCell>
 
-                {/* Description: only a single input now */}
+                {/* Description */}
                 <TableCell>
                   <Input
                     value={item.description}
@@ -115,20 +115,18 @@ export function ItemsTable({ items, onItemsChange, serviceCatalog }: ItemsTableP
                   />
                 </TableCell>
 
-                {/* Unit Price */}
+                {/* Unit Price — show empty when value is 0 */}
                 <TableCell>
                   <Input
+                    type="number"
                     inputMode="decimal"
-                    type="text"
-                    value={formatCurrencyNGN(item.unitPrice)}
-                    onChange={(e) =>
-                      updateItem(item.id, { unitPrice: Number.isNaN(parseCurrencyNGN(e.target.value)) ? 0 : parseCurrencyNGN(e.target.value) })
-                    }
+                    step="0.01"
+                    value={item.unitPrice === 0 ? "" : item.unitPrice}
+                    onChange={(e) => updateItem(item.id, { unitPrice: parseFloat(e.target.value || "0") })}
+                    placeholder="0"
                     className="text-right focus-visible:ring-1 focus-visible:ring-[#7C3AED]"
                   />
                 </TableCell>
-
-                {/* Discount column removed */}
 
                 {/* Amount */}
                 <TableCell className="font-medium text-right">{formatCurrencyNGN(item.amount)}</TableCell>

@@ -9,12 +9,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Badge } from "@/components/ui/badge"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { Search, Download, MoreHorizontal, Eye, Edit } from "lucide-react"
+import { Search, Download, MoreHorizontal, Eye, Edit, Loader2 } from "lucide-react" // ⬅️ UPDATED (Loader2)
 import { formatCurrencyNGN } from "@/lib/currency"
 import { exportToCSV } from "@/lib/storage"
 import { useToast } from "@/hooks/use-toast"
 import { RightDrawer } from "@/components/right-drawer"
 import { listReceipts, type ReceiptRow } from "@/lib/backend"
+import { computeTotals } from "@/lib/totals" // ⬅️ NEW
 
 export function DataTable() {
   const { toast } = useToast()
@@ -32,13 +33,18 @@ export function DataTable() {
   const [showDrawer, setShowDrawer] = useState(false)
   const [selectedReceipt, setSelectedReceipt] = useState<ReceiptRow | null>(null)
 
+  const [loading, setLoading] = useState<boolean>(true) // ⬅️ NEW
+
   useEffect(() => {
     (async () => {
       try {
+        setLoading(true) // ⬅️ NEW
         const rows = await listReceipts()
         setReceipts(rows)
       } catch {
         toast({ title: "Failed to load receipts", variant: "destructive" })
+      } finally {
+        setLoading(false) // ⬅️ NEW
       }
     })()
   }, [toast])
@@ -92,16 +98,25 @@ export function DataTable() {
   // ⬇️ UPDATED: navigate to the form page and anchor to #new
   const handleEdit = (receipt: ReceiptRow) => {
     localStorage.setItem("myproof_edit_receipt", JSON.stringify(receipt))
-    // Jump to the landing page section that contains the form
     router.push("/#new")
-    // (Optional) light feedback; the navigation will happen immediately
-    // toast({ title: "Opening editor…" })
   }
 
   const handleExportCSV = () => {
-    // The helper expects a Receipt-like shape; our rows are compatible
     exportToCSV(filteredReceipts as any)
     toast({ title: "CSV exported", description: `Exported ${filteredReceipts.length} receipts` })
+  }
+
+  // ⬅️ NEW: prefer saved total; fallback to recompute so discount/VAT are included
+  const displayTotal = (r: ReceiptRow) => {
+    const hasSavedTotal = typeof (r as any).total === "number" && !Number.isNaN((r as any).total)
+    if (hasSavedTotal) return (r as any).total
+    const t = computeTotals(
+      (r.items as any) || [],
+      (r as any).receiptDiscountValue ?? 0,
+      ((r as any).receiptDiscountType as any) || "percent",
+      (r as any).vatPercent ?? 0
+    )
+    return t.total
   }
 
   return (
@@ -193,9 +208,7 @@ export function DataTable() {
                       <Badge className={getStatusColor(receipt.status)}>{receipt.status}</Badge>
                     </TableCell>
                     <TableCell>
-                      {formatCurrencyNGN(
-                        (receipt.items || []).reduce((sum: number, item: any) => sum + (item.amount || 0), 0)
-                      )}
+                      {formatCurrencyNGN(displayTotal(receipt))}
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-3">
@@ -207,15 +220,23 @@ export function DataTable() {
                           <Edit className="w-4 h-4 mr-2" />
                           Edit
                         </Button>
-                        {/* If you still want the 3-dots menu, you can keep the DropdownMenu here too */}
                       </div>
                     </TableCell>
                   </TableRow>
                 ))}
+
+                {/* ⬇️ NEW: loading row in the exact empty area */}
                 {paginatedReceipts.length === 0 && (
                   <TableRow>
                     <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
-                      No receipts found matching your filters
+                      {loading ? (
+                        <div className="flex items-center justify-center">
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          Loading receipts…
+                        </div>
+                      ) : (
+                        "No receipts found matching your filters"
+                      )}
                     </TableCell>
                   </TableRow>
                 )}

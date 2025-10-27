@@ -26,7 +26,11 @@ export function ReceiptForm() {
 
   // Meta fields
   const [receiptNo, setReceiptNo] = useState("")
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 16))
+  const [date, setDate] = useState(() => {
+    const now = new Date()
+    const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
+    return local.toISOString().slice(0, 16)
+  })
   const [branch, setBranch] = useState("")
   const [handledBy, setHandledBy] = useState("")
 
@@ -55,6 +59,7 @@ export function ReceiptForm() {
   // UI state
   const [showPrintPreview, setShowPrintPreview] = useState(false)
   const [showRestoreDraft, setShowRestoreDraft] = useState(false)
+  const [sending, setSending] = useState(false) // ⬅️ added
 
   // Computed totals
   const totals = computeTotals(items, receiptDiscountValue, receiptDiscountType, vatPercent)
@@ -449,7 +454,7 @@ export function ReceiptForm() {
           <div className="flex items-center gap-2">
             <Button variant="outline" onClick={() => setShowPrintPreview(true)} disabled={!isValid}>
               <Printer className="w-4 h-4 mr-2" />
-              Print Preview
+              Preview
             </Button>
             <Button
               variant="outline"
@@ -482,9 +487,10 @@ export function ReceiptForm() {
             </Button>
             <Button
               className="bg-[#7C3AED] hover:bg-[#7C3AED]/90"
-              disabled={!isValid}
+              disabled={!isValid || sending}
               onClick={async () => {
                 try {
+                  setSending(true) // start "Sending…" state
                   const payload = {
                     date,
                     clientName,
@@ -525,10 +531,12 @@ export function ReceiptForm() {
                     description: err?.message || "Please try again",
                     variant: "destructive",
                   })
+                } finally {
+                  setSending(false) // stop "Sending…" state
                 }
               }}
             >
-              Save & Send
+              {sending ? "Sending…" : "Save & Send"}
             </Button>
           </div>
         </div>
