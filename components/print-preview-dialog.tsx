@@ -3,9 +3,8 @@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { formatCurrencyNGN } from "@/lib/currency"
-import { elementToPdfBlob } from "@/lib/pdf"
-import { sharePdfFile } from "@/lib/share"
-import { shareFileToEmail } from "@/lib/email"
+import { elementToImageFile } from "@/lib/image"
+import { shareFile } from "@/lib/share"
 import { useToast } from "@/hooks/use-toast"
 import Image from "next/image"
 import React, { useRef, useState } from "react"
@@ -23,12 +22,13 @@ export function PrintPreviewDialog({ open, onOpenChange, receipt, settings }: Pr
   const [sharing, setSharing] = useState(false)
   const [emailSending, setEmailSending] = useState(false)
 
+  // --- Share to WhatsApp (as PNG) ---
   const handleShareWhatsApp = async () => {
     if (!printRef.current) return
     setSharing(true)
     try {
-      const filename = `Receipt-${receipt?.receiptNo || "MyProof"}.pdf`
-      const { file } = await elementToPdfBlob(printRef.current, filename)
+      const filename = `Receipt-${receipt?.receiptNo || "MyProof"}.png`
+      const { file } = await elementToImageFile(printRef.current, filename)
 
       const raw = (receipt?.clientPhone || "").replace(/\D+/g, "")
       const phoneE164 =
@@ -36,14 +36,13 @@ export function PrintPreviewDialog({ open, onOpenChange, receipt, settings }: Pr
         raw.startsWith("234") ? raw :
         raw || undefined
 
-      // No prefilled text on desktop; mobile share will attach the PDF
-      await sharePdfFile(file, filename, { phoneE164 })
-
+      await shareFile(file, { phoneE164 })
+      toast({ title: "Share ready", description: "WhatsApp or Gmail will open shortly." })
     } catch (err) {
       console.error("Share failed:", err)
       toast({
         title: "Sharing failed",
-        description: "Couldn’t share the PDF. It has been downloaded instead.",
+        description: "Couldn’t share the image. It has been downloaded instead.",
         variant: "destructive",
       })
     } finally {
@@ -51,10 +50,10 @@ export function PrintPreviewDialog({ open, onOpenChange, receipt, settings }: Pr
     }
   }
 
+  // --- Send via Email (as PNG) ---
   const handleSendEmail = async () => {
     if (!printRef.current) return
 
-    // Use client's email if present; otherwise prompt
     let to = (receipt?.clientEmail || "").trim()
     if (!to) {
       to = window.prompt("Enter recipient email address:")?.trim() || ""
@@ -66,16 +65,14 @@ export function PrintPreviewDialog({ open, onOpenChange, receipt, settings }: Pr
 
     setEmailSending(true)
     try {
-      const filename = `Receipt-${receipt?.receiptNo || "MyProof"}.pdf`
-      const { file } = await elementToPdfBlob(printRef.current, filename)
+      const filename = `Receipt-${receipt?.receiptNo || "MyProof"}.png`
+      const { file } = await elementToImageFile(printRef.current, filename)
 
       const subject = `Receipt ${receipt?.receiptNo || ""} – ${settings?.businessName || "MyProof"}`
       const body = "Please find your receipt details below"
 
-      // Mobile: attaches PDF in Mail/Gmail; Desktop: downloads PDF and opens Gmail compose prefilled
-      await shareFileToEmail(file, { to, subject, body })
-
-      toast({ title: "Compose opened", description: "If on desktop, attach the downloaded PDF before sending." })
+      await shareFile(file, { toEmail: to, subject, body })
+      toast({ title: "Compose opened", description: "If on desktop, attach the image manually before sending." })
     } catch (err: any) {
       console.error(err)
       toast({ title: "Couldn’t prepare email", description: err?.message || "Try again.", variant: "destructive" })
@@ -108,7 +105,7 @@ export function PrintPreviewDialog({ open, onOpenChange, receipt, settings }: Pr
             variant="outline"
             onClick={handleShareWhatsApp}
             disabled={sharing}
-            title="Share PDF to WhatsApp"
+            title="Share receipt via WhatsApp"
           >
             {sharing ? "Preparing…" : "Share to WhatsApp"}
           </Button>
