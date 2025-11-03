@@ -351,16 +351,6 @@ export function ReceiptForm() {
                 required
               />
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="clientAddress">Client's Address</Label>
-              <Textarea
-                id="clientAddress"
-                value={clientAddress}
-                onChange={(e) => setClientAddress(e.target.value)}
-                placeholder="Enter client's address"
-                rows={2}
-              />
-            </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="clientPhone">Phone</Label>
@@ -381,15 +371,6 @@ export function ReceiptForm() {
                   placeholder="client@example.com"
                 />
               </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="clientId">Client ID / MRN (optional)</Label>
-              <Input
-                id="clientId"
-                value={clientId}
-                onChange={(e) => setClientId(e.target.value)}
-                placeholder="Medical record number"
-              />
             </div>
           </CardContent>
         </Card>

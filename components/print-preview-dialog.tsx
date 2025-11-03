@@ -1,9 +1,14 @@
 "use client"
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Button } from "@/components/ui/button"
 import { formatCurrencyNGN } from "@/lib/currency"
+import { elementToPdfBlob } from "@/lib/pdf"
+import { sharePdfFile } from "@/lib/share"
+import { shareFileToEmail } from "@/lib/email"
 import { useToast } from "@/hooks/use-toast"
 import Image from "next/image"
+import React, { useRef, useState } from "react"
 
 interface PrintPreviewDialogProps {
   open: boolean
@@ -14,6 +19,70 @@ interface PrintPreviewDialogProps {
 
 export function PrintPreviewDialog({ open, onOpenChange, receipt, settings }: PrintPreviewDialogProps) {
   const { toast } = useToast()
+  const printRef = useRef<HTMLDivElement>(null)
+  const [sharing, setSharing] = useState(false)
+  const [emailSending, setEmailSending] = useState(false)
+
+  const handleShareWhatsApp = async () => {
+    if (!printRef.current) return
+    setSharing(true)
+    try {
+      const filename = `Receipt-${receipt?.receiptNo || "MyProof"}.pdf`
+      const { file } = await elementToPdfBlob(printRef.current, filename)
+
+      const raw = (receipt?.clientPhone || "").replace(/\D+/g, "")
+      const phoneE164 =
+        raw.startsWith("0") ? `234${raw.slice(1)}` :
+        raw.startsWith("234") ? raw :
+        raw || undefined
+
+      // No prefilled text on desktop; mobile share will attach the PDF
+      await sharePdfFile(file, filename, { phoneE164 })
+
+    } catch (err) {
+      console.error("Share failed:", err)
+      toast({
+        title: "Sharing failed",
+        description: "Couldn’t share the PDF. It has been downloaded instead.",
+        variant: "destructive",
+      })
+    } finally {
+      setSharing(false)
+    }
+  }
+
+  const handleSendEmail = async () => {
+    if (!printRef.current) return
+
+    // Use client's email if present; otherwise prompt
+    let to = (receipt?.clientEmail || "").trim()
+    if (!to) {
+      to = window.prompt("Enter recipient email address:")?.trim() || ""
+    }
+    if (!to) {
+      toast({ title: "No email provided", description: "Please enter an email address.", variant: "destructive" })
+      return
+    }
+
+    setEmailSending(true)
+    try {
+      const filename = `Receipt-${receipt?.receiptNo || "MyProof"}.pdf`
+      const { file } = await elementToPdfBlob(printRef.current, filename)
+
+      const subject = `Receipt ${receipt?.receiptNo || ""} – ${settings?.businessName || "MyProof"}`
+      const body = "Please find your receipt details below"
+
+      // Mobile: attaches PDF in Mail/Gmail; Desktop: downloads PDF and opens Gmail compose prefilled
+      await shareFileToEmail(file, { to, subject, body })
+
+      toast({ title: "Compose opened", description: "If on desktop, attach the downloaded PDF before sending." })
+    } catch (err: any) {
+      console.error(err)
+      toast({ title: "Couldn’t prepare email", description: err?.message || "Try again.", variant: "destructive" })
+    } finally {
+      setEmailSending(false)
+    }
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -22,7 +91,34 @@ export function PrintPreviewDialog({ open, onOpenChange, receipt, settings }: Pr
           <DialogTitle>Preview</DialogTitle>
         </DialogHeader>
 
-        <div id="print-area" className="print:p-0 p-8 bg-white text-black print:shadow-none shadow-lg">
+        {/* Action row */}
+        <div className="mb-4 flex justify-end gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleSendEmail}
+            disabled={emailSending}
+            title="Send receipt via email"
+          >
+            {emailSending ? "Preparing…" : "Send via Email"}
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleShareWhatsApp}
+            disabled={sharing}
+            title="Share PDF to WhatsApp"
+          >
+            {sharing ? "Preparing…" : "Share to WhatsApp"}
+          </Button>
+        </div>
+
+        <div
+          id="print-area"
+          ref={printRef}
+          className="print:p-0 p-8 bg-white text-black print:shadow-none shadow-lg"
+        >
           {/* Header */}
           <div className="text-center mb-6">
             {/* Logo */}
