@@ -1,29 +1,39 @@
 // lib/email.ts
+
 type EmailCompose = {
-  to?: string;        // recipient email (optional)
-  subject?: string;   // email subject
-  body?: string;      // email body (plain text)
-  preferGmailWeb?: boolean; // on desktop, open Gmail compose instead of mailto:
+  to?: string;
+  subject?: string;
+  body?: string;
+  // force Gmail compose in the SAME TAB to avoid popup blockers
+  sameTab?: boolean;
 };
 
-// Opens a compose window without attachment (web cannot pre-attach on desktop).
-export function openEmailCompose({ to, subject, body, preferGmailWeb }: EmailCompose = {}) {
-  const enc = encodeURIComponent;
+const enc = encodeURIComponent;
 
-  // Try Gmail Web compose for nicer UX on desktop
-  if (preferGmailWeb) {
-    const base = "https://mail.google.com/mail/?view=cm&fs=1";
-    const url =
-      base +
-      (to ? `&to=${enc(to)}` : "") +
-      (subject ? `&su=${enc(subject)}` : "") +
-      (body ? `&body=${enc(body)}` : "");
-    window.open(url, "_blank", "noopener,noreferrer");
-    return;
-  }
+function isIOS() {
+  return typeof navigator !== "undefined" && /iPad|iPhone|iPod/.test(navigator.userAgent);
+}
+function isAndroid() {
+  return typeof navigator !== "undefined" && /Android/.test(navigator.userAgent);
+}
+function isMobile() {
+  return isIOS() || isAndroid();
+}
 
-  // Fallback to mailto:
-  const mailto =
+// Navigate current tab to Gmail compose (avoids popup blocking)
+function openGmailComposeSameTab({ to, subject, body }: EmailCompose = {}) {
+  const base = "https://mail.google.com/mail/?view=cm&fs=1";
+  const url =
+    base +
+    (to ? `&to=${enc(to)}` : "") +
+    (subject ? `&su=${enc(subject)}` : "") +
+    (body ? `&body=${enc(body)}` : "");
+  window.location.href = url;
+}
+
+// Fallback to mailto: (no attachments)
+function openMailto({ to, subject, body }: EmailCompose = {}) {
+  const url =
     "mailto:" +
     (to ? enc(to) : "") +
     `?${[
@@ -32,18 +42,18 @@ export function openEmailCompose({ to, subject, body, preferGmailWeb }: EmailCom
     ]
       .filter(Boolean)
       .join("&")}`;
-
-  window.location.href = mailto;
+  window.location.href = url;
 }
 
-// Share a file to email if supported (mobile); otherwise download and open compose.
+// Share a file to the user's email app if supported (mobile);
+// otherwise download the file, then open Gmail compose in the SAME TAB.
 export async function shareFileToEmail(file: File, compose: EmailCompose) {
   const canShareFiles =
     typeof navigator !== "undefined" &&
     (navigator as any).canShare &&
     (navigator as any).canShare({ files: [file] as any });
 
-  // Mobile path: opens native share sheet; user chooses Gmail/Mail; file is attached.
+  // MOBILE: try native share (lets user pick Gmail/Mail; many apps attach the file)
   if (canShareFiles && typeof (navigator as any).share === "function") {
     try {
       await (navigator as any).share({
@@ -51,13 +61,14 @@ export async function shareFileToEmail(file: File, compose: EmailCompose) {
         text: compose.body || "",
         files: [file] as any,
       });
+      // NOTE: iOS cannot prefill "To" when using the share sheet — platform limitation.
       return true;
     } catch {
-      // fall through to desktop fallback
+      // continue to desktop fallback
     }
   }
 
-  // Desktop or unsupported: download file then open compose (no attachment)
+  // DESKTOP (or unsupported mobile): download file, then open Gmail compose in same tab
   const url = URL.createObjectURL(file);
   const a = document.createElement("a");
   a.href = url;
@@ -67,12 +78,11 @@ export async function shareFileToEmail(file: File, compose: EmailCompose) {
   a.remove();
   URL.revokeObjectURL(url);
 
-  // Open compose (Gmail web preferred)
-  openEmailCompose({
+  // Prefer Gmail compose in the SAME TAB to avoid popup blocking
+  openGmailComposeSameTab({
     to: compose.to,
     subject: compose.subject,
     body: compose.body,
-    preferGmailWeb: true,
   });
 
   return false;
