@@ -1,7 +1,12 @@
 // lib/share.ts
+// Unified file sharing helper for images or PDFs (works with PNG best on mobile)
+
 type ShareOptions = {
   phoneE164?: string;   // e.g., "2348012345678"
-  message?: string;     // optional prefilled text
+  toEmail?: string;     // optional email address
+  subject?: string;
+  body?: string;
+  message?: string;     // optional WhatsApp prefilled text
 };
 
 function openWhatsAppWeb({ phoneE164 }: { phoneE164?: string } = {}) {
@@ -9,28 +14,38 @@ function openWhatsAppWeb({ phoneE164 }: { phoneE164?: string } = {}) {
   window.open(url, "_blank", "noopener,noreferrer");
 }
 
-export async function sharePdfFile(file: File, title?: string, opts?: ShareOptions) {
+function openGmailComposeSameTab({ to, subject, body }: { to?: string; subject?: string; body?: string } = {}) {
+  const enc = encodeURIComponent;
+  const base = "https://mail.google.com/mail/?view=cm&fs=1";
+  const url =
+    base +
+    (to ? `&to=${enc(to)}` : "") +
+    (subject ? `&su=${enc(subject)}` : "") +
+    (body ? `&body=${enc(body)}` : "");
+  window.location.href = url;
+}
+
+export async function shareFile(file: File, opts: ShareOptions = {}) {
   const canShareFiles =
     typeof navigator !== "undefined" &&
-    !!(navigator as any).canShare &&
+    (navigator as any).canShare &&
     (navigator as any).canShare({ files: [file] as any });
 
-  // Mobile path (Android Chrome): native share sheet -> WhatsApp sends PDF
+  // ✅ Mobile path: native share sheet
   if (canShareFiles && typeof (navigator as any).share === "function") {
     try {
       await (navigator as any).share({
-        title: title ?? file.name,
+        title: opts.subject ?? file.name,
+        text: opts.body ?? "",
         files: [file] as any,
-        text: "", // send pure PDF
       });
       return true;
     } catch (err) {
-      // If user cancels or it fails, fall through to download
-      console.warn("navigator.share failed; falling back to download:", err);
+      console.warn("Native share failed, falling back:", err);
     }
   }
 
-  // Desktop (or unsupported): download the file
+  // 💻 Desktop fallback: download file first
   const url = URL.createObjectURL(file);
   const a = document.createElement("a");
   a.href = url;
@@ -40,8 +55,12 @@ export async function sharePdfFile(file: File, title?: string, opts?: ShareOptio
   a.remove();
   URL.revokeObjectURL(url);
 
-  // Then open WhatsApp Web so the user can attach the PDF manually
-  openWhatsAppWeb(opts);
+  // open WhatsApp or Gmail compose
+  if (opts.phoneE164) {
+    openWhatsAppWeb({ phoneE164: opts.phoneE164 });
+  } else if (opts.toEmail) {
+    openGmailComposeSameTab({ to: opts.toEmail, subject: opts.subject, body: opts.body });
+  }
 
   return false;
 }
