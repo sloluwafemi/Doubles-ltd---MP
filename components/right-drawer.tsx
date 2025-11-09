@@ -10,13 +10,13 @@ import { computeTotals, type Receipt } from "@/lib/totals"
 import Image from "next/image"
 import { loadSettings } from "@/lib/storage"
 
-import { elementToImageFile } from "@/lib/image"
-import {
-  openGmailComposeSameTab,
-  openGmailAppIOS,
-  openWhatsAppWithText,
-} from "@/lib/share"
 import React, { useRef } from "react"
+
+// --- keep WhatsApp + Gmail web helpers you already have ---
+import { openGmailComposeSameTab, openWhatsAppWithText } from "@/lib/share"
+
+// OPTIONAL: if you still want PNG share later
+// import { elementToImageFile } from "@/lib/image"
 
 interface RightDrawerProps {
   open: boolean
@@ -29,7 +29,7 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
 
   const settings = loadSettings()
 
-  // capture exactly this section as PNG (mobile-only paths)
+  // area that would be snapshotted if you later re-enable PNG share
   const shareAreaRef = useRef<HTMLDivElement>(null)
 
   // ---------- Prefer backend-saved numbers; otherwise recompute with safe fallback ----------
@@ -91,7 +91,7 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
     }
   }
 
-  // ---- UA detection (kept simple)
+  // ---- UA detection (simple & local)
   const ua = typeof navigator !== "undefined" ? navigator.userAgent : ""
   const isIOS = /iP(hone|od|ad)/i.test(ua)
   const isAndroid = /Android/i.test(ua)
@@ -123,45 +123,34 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
     return lines.join("\n")
   }
 
+  // --- mailto helper (opens the OS default mail app; works on iOS & Android) ---
+  const openMailto = ({ to, subject, body }: { to?: string; subject?: string; body?: string }) => {
+    const enc = encodeURIComponent
+    // Ensure CRLF newlines for better compatibility
+    const normBody = (body || "").replace(/\n/g, "\r\n")
+    const mailto =
+      `mailto:${to ? enc(to) : ""}` +
+      `?${subject ? `subject=${enc(subject)}` : ""}${subject && normBody ? "&" : ""}${normBody ? `body=${enc(normBody)}` : ""}`
+
+    // Use location.href (not window.open) so the OS/app handler catches it on mobile
+    window.location.href = mailto
+  }
+
   // =========================
   // EMAIL SHARE (ONE BUTTON)
   // =========================
-  const handleEmailShare = async () => {
+  const handleEmailShare = () => {
     const subject = `Receipt ${receipt.receiptNo || ""} – ${settings?.businessName || "MyProof"}`
     const bodyText = buildTextSummary()
     const to = (receipt.clientEmail || "").trim()
 
-    // iOS: try native share with PNG immediately (most likely to attach in Apple Mail).
-    // If it fails or user cancels, fall back to Gmail app (text-only).
-    if (isIOS) {
-      if (typeof (navigator as any).share === "function" && shareAreaRef.current) {
-        try {
-          const { file } = await elementToImageFile(
-            shareAreaRef.current,
-            `Receipt-${receipt?.receiptNo || "MyProof"}.png`
-          )
-          await (navigator as any).share({
-            title: subject,
-            text: "Please find your receipt details below",
-            files: [file] as any,
-          })
-          return
-        } catch (err) {
-          // html2canvas or Web Share may fail; proceed to Gmail app (text).
-          console.warn("iOS PNG share failed, falling back to Gmail app (text-only):", err)
-        }
-      }
-      openGmailAppIOS({ to, subject, body: bodyText })
+    if (isIOS || isAndroid) {
+      // Mobile: open the default mail app (Gmail/Apple Mail/etc.) directly
+      openMailto({ to, subject, body: bodyText })
       return
     }
 
-    // Android: go directly to Gmail Web compose with text (stable fallback).
-    if (isAndroid) {
-      openGmailComposeSameTab({ to, subject, body: bodyText })
-      return
-    }
-
-    // Desktop/others: Gmail Web compose with text
+    // Desktop: keep Gmail web compose (same page)
     openGmailComposeSameTab({ to, subject, body: bodyText })
   }
 
@@ -349,7 +338,7 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
           </div>
         </SheetHeader>
 
-        {/* This wrapper is what gets snapshotted for PNG */}
+        {/* This wrapper is what gets snapshotted for PNG (if you re-enable later) */}
         <div ref={shareAreaRef} className="px-6 py-6 bg-white">
           {/* Header (logo + meta) */}
           <div className="text-center mb-6">
