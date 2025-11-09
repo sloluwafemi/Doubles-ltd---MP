@@ -1,66 +1,51 @@
 // lib/share.ts
-// Unified file sharing helper for images or PDFs (works with PNG best on mobile)
 
 type ShareOptions = {
-  phoneE164?: string;   // e.g., "2348012345678"
-  toEmail?: string;     // optional email address
+  toEmail?: string;   // recipient for desktop compose
   subject?: string;
   body?: string;
-  message?: string;     // optional WhatsApp prefilled text
 };
 
-function openWhatsAppWeb({ phoneE164 }: { phoneE164?: string } = {}) {
-  const url = phoneE164 ? `https://wa.me/${phoneE164}` : `https://web.whatsapp.com/`;
-  window.open(url, "_blank", "noopener,noreferrer");
-}
-
-function openGmailComposeSameTab({ to, subject, body }: { to?: string; subject?: string; body?: string } = {}) {
-  const enc = encodeURIComponent;
-  const base = "https://mail.google.com/mail/?view=cm&fs=1";
-  const url =
-    base +
-    (to ? `&to=${enc(to)}` : "") +
-    (subject ? `&su=${enc(subject)}` : "") +
-    (body ? `&body=${enc(body)}` : "");
-  window.location.href = url;
-}
-
-export async function shareFile(file: File, opts: ShareOptions = {}) {
-  const canShareFiles =
-    typeof navigator !== "undefined" &&
-    (navigator as any).canShare &&
-    (navigator as any).canShare({ files: [file] as any });
-
-  // ✅ Mobile path: native share sheet
-  if (canShareFiles && typeof (navigator as any).share === "function") {
-    try {
-      await (navigator as any).share({
+/**
+ * Share a PDF file.
+ * - Mobile (iOS/Android): uses navigator.share with Files — the PDF is attached in the chosen app.
+ * - Desktop: downloads the PDF, then opens Gmail compose in a new tab prefilled with to/subject/body.
+ */
+export async function sharePdfFile(file: File, opts: ShareOptions = {}) {
+  // Try native share WITH FILES first (mobile)
+  try {
+    const nav: any = typeof navigator !== "undefined" ? navigator : null
+    if (nav?.share && file) {
+      await nav.share({
         title: opts.subject ?? file.name,
-        text: opts.body ?? "",
-        files: [file] as any,
-      });
-      return true;
-    } catch (err) {
-      console.warn("Native share failed, falling back:", err);
+        text: "",              // keep empty to avoid text-only fallback
+        files: [file] as any,  // key part: attach the PDF
+      })
+      return true
     }
+  } catch (err) {
+    // user canceled or unsupported — fall through
+    console.warn("navigator.share failed; falling back:", err)
   }
 
-  // 💻 Desktop fallback: download file first
-  const url = URL.createObjectURL(file);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = file.name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
+  // Desktop fallback: download the file so user can attach manually if needed
+  const url = URL.createObjectURL(file)
+  const a = document.createElement("a")
+  a.href = url
+  a.download = file.name
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
 
-  // open WhatsApp or Gmail compose
-  if (opts.phoneE164) {
-    openWhatsAppWeb({ phoneE164: opts.phoneE164 });
-  } else if (opts.toEmail) {
-    openGmailComposeSameTab({ to: opts.toEmail, subject: opts.subject, body: opts.body });
-  }
+  // Open Gmail compose prefilled (cannot auto-attach on web)
+  const enc = encodeURIComponent
+  const gmail =
+    "https://mail.google.com/mail/?view=cm&fs=1" +
+    (opts.toEmail ? `&to=${enc(opts.toEmail)}` : "") +
+    (opts.subject ? `&su=${enc(opts.subject)}` : "") +
+    (opts.body ? `&body=${enc(opts.body)}` : "")
+  window.open(gmail, "_blank", "noopener,noreferrer")
 
-  return false;
+  return false
 }
