@@ -1,89 +1,90 @@
 // lib/email.ts
-
-type EmailCompose = {
-  to?: string;
-  subject?: string;
-  body?: string;
-  // force Gmail compose in the SAME TAB to avoid popup blockers
-  sameTab?: boolean;
-};
+// Open the user's email composer with prefilled fields (text only).
+// Goals:
+// - iOS: respect the device's DEFAULT mail app (Mail, Gmail, Outlook, etc.) → use mailto:
+// - Android: try the Gmail app directly → fallback to mailto: → fallback to Gmail web
+// - Web/Desktop: mailto: (your existing behavior already works)
 
 const enc = encodeURIComponent;
 
-function isIOS() {
-  return typeof navigator !== "undefined" && /iPad|iPhone|iPod/.test(navigator.userAgent);
-}
-function isAndroid() {
-  return typeof navigator !== "undefined" && /Android/.test(navigator.userAgent);
-}
-function isMobile() {
-  return isIOS() || isAndroid();
+export function isIOS() {
+  if (typeof navigator === "undefined") return false;
+  return /iP(hone|od|ad)/i.test(navigator.userAgent);
 }
 
-// Navigate current tab to Gmail compose (avoids popup blocking)
-function openGmailComposeSameTab({ to, subject, body }: EmailCompose = {}) {
-  const base = "https://mail.google.com/mail/?view=cm&fs=1";
-  const url =
-    base +
-    (to ? `&to=${enc(to)}` : "") +
-    (subject ? `&su=${enc(subject)}` : "") +
-    (body ? `&body=${enc(body)}` : "");
-  window.location.href = url;
+export function isAndroid() {
+  if (typeof navigator === "undefined") return false;
+  return /Android/i.test(navigator.userAgent);
 }
 
-// Fallback to mailto: (no attachments)
-function openMailto({ to, subject, body }: EmailCompose = {}) {
-  const url =
-    "mailto:" +
-    (to ? enc(to) : "") +
-    `?${[
-      subject ? `subject=${enc(subject)}` : "",
-      body ? `body=${enc(body)}` : "",
-    ]
-      .filter(Boolean)
-      .join("&")}`;
-  window.location.href = url;
+function mailtoUrl({ to, subject, body }: { to?: string; subject?: string; body?: string }) {
+  let url = "mailto:";
+  const qs: string[] = [];
+  if (to) url += to;
+  if (subject) qs.push(`subject=${enc(subject)}`);
+  if (body) qs.push(`body=${enc(body)}`);
+  if (qs.length) url += `?${qs.join("&")}`;
+  return url;
 }
 
-// Share a file to the user's email app if supported (mobile);
-// otherwise download the file, then open Gmail compose in the SAME TAB.
-export async function shareFileToEmail(file: File, compose: EmailCompose) {
-  const canShareFiles =
-    typeof navigator !== "undefined" &&
-    (navigator as any).canShare &&
-    (navigator as any).canShare({ files: [file] as any });
+// Try to open the Gmail APP (Android). If it fails, caller should fallback.
+function gmailAppUrl({ to, subject, body }: { to?: string; subject?: string; body?: string }) {
+  // Works when Gmail app is installed. If not, nothing happens → we fallback after a short timeout.
+  const qs: string[] = [];
+  if (to) qs.push(`to=${enc(to)}`);
+  if (subject) qs.push(`subject=${enc(subject)}`);
+  if (body) qs.push(`body=${enc(body)}`);
+  return `googlegmail://co${qs.length ? "?" + qs.join("&") : ""}`;
+}
 
-  // MOBILE: try native share (lets user pick Gmail/Mail; many apps attach the file)
-  if (canShareFiles && typeof (navigator as any).share === "function") {
-    try {
-      await (navigator as any).share({
-        title: compose.subject || file.name,
-        text: compose.body || "",
-        files: [file] as any,
-      });
-      // NOTE: iOS cannot prefill "To" when using the share sheet — platform limitation.
-      return true;
-    } catch {
-      // continue to desktop fallback
-    }
+export function openEmailCompose({
+  to,
+  subject,
+  body,
+}: {
+  to?: string;
+  subject?: string;
+  body?: string;
+}) {
+  // iOS → let the OS route mailto: to the DEFAULT mail app (Mail, Gmail, Outlook, etc.)
+  if (isIOS()) {
+    window.location.href = mailtoUrl({ to, subject, body });
+    return;
   }
 
-  // DESKTOP (or unsupported mobile): download file, then open Gmail compose in same tab
-  const url = URL.createObjectURL(file);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = file.name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
+  // Android → try Gmail app first, then mailto, then Gmail web.
+  if (isAndroid()) {
+    const gmail = gmailAppUrl({ to, subject, body });
 
-  // Prefer Gmail compose in the SAME TAB to avoid popup blocking
-  openGmailComposeSameTab({
-    to: compose.to,
-    subject: compose.subject,
-    body: compose.body,
-  });
+    // Attempt the Gmail app. If it doesn't open within ~700ms, fallback.
+    const start = Date.now();
+    window.location.href = gmail;
 
-  return false;
+    setTimeout(() => {
+      // If the Gmail app didn't take over, we’re probably still in the browser.
+      if (Date.now() - start < 1200) {
+        // Fallback to mailto:
+        const mt = mailtoUrl({ to, subject, body });
+        window.location.href = mt;
+
+        // Last-ditch: Gmail web compose (no attachment support, but consistent)
+        setTimeout(() => {
+          if (document.visibilityState === "visible") {
+            const base = "https://mail.google.com/mail/?view=cm&fs=1";
+            const url =
+              base +
+              (to ? `&to=${enc(to)}` : "") +
+              (subject ? `&su=${enc(subject)}` : "") +
+              (body ? `&body=${enc(body)}` : "");
+            window.location.href = url;
+          }
+        }, 900);
+      }
+    }, 700);
+
+    return;
+  }
+
+  // Desktop/Web default
+  window.location.href = mailtoUrl({ to, subject, body });
 }
