@@ -131,37 +131,9 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
     const bodyText = buildTextSummary()
     const to = (receipt.clientEmail || "").trim()
 
-    // iOS path: try Apple Mail with PNG; if user declines or PNG fails, use Gmail app with text
+    // iOS: try native share with PNG immediately (most likely to attach in Apple Mail).
+    // If it fails or user cancels, fall back to Gmail app (text-only).
     if (isIOS) {
-      const useAppleMail = window.confirm(
-        "Send with Apple Mail (attaches image)?\nTap “Cancel” to use Gmail app (text only)."
-      )
-      if (useAppleMail) {
-        if (typeof (navigator as any).share === "function" && shareAreaRef.current) {
-          try {
-            const { file } = await elementToImageFile(
-              shareAreaRef.current,
-              `Receipt-${receipt?.receiptNo || "MyProof"}.png`
-            )
-            await (navigator as any).share({
-              title: subject,
-              text: "Please find your receipt details below",
-              files: [file] as any,
-            })
-            return
-          } catch (err) {
-            // html2canvas can fail on modern color functions (oklch). Fall through to Gmail text.
-            console.warn("PNG share failed on iOS, using Gmail text:", err)
-          }
-        }
-      }
-      // Gmail iOS (text-only)
-      openGmailAppIOS({ to, subject, body: bodyText })
-      return
-    }
-
-    // Android path: try Web Share with PNG; if it fails, fall back to Gmail web compose with text
-    if (isAndroid) {
       if (typeof (navigator as any).share === "function" && shareAreaRef.current) {
         try {
           const { file } = await elementToImageFile(
@@ -175,14 +147,21 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
           })
           return
         } catch (err) {
-          console.warn("PNG share failed on Android, opening Gmail web with text:", err)
+          // html2canvas or Web Share may fail; proceed to Gmail app (text).
+          console.warn("iOS PNG share failed, falling back to Gmail app (text-only):", err)
         }
       }
+      openGmailAppIOS({ to, subject, body: bodyText })
+      return
+    }
+
+    // Android: go directly to Gmail Web compose with text (stable fallback).
+    if (isAndroid) {
       openGmailComposeSameTab({ to, subject, body: bodyText })
       return
     }
 
-    // Desktop (and any other): NEVER try to render PNG -> go straight to Gmail web with text
+    // Desktop/others: Gmail Web compose with text
     openGmailComposeSameTab({ to, subject, body: bodyText })
   }
 
