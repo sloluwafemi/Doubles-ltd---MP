@@ -10,11 +10,13 @@ import { computeTotals, type Receipt } from "@/lib/totals"
 import Image from "next/image"
 import { loadSettings } from "@/lib/storage"
 
-// NEW: capture & sharing helpers
-import React, { useRef } from "react"
-import { elementToPdfBlob } from "@/lib/pdf"
 import { elementToImageFile } from "@/lib/image"
-import { shareFile, openGmailComposeSameTab, openWhatsAppWeb } from "@/lib/share"
+import {
+  openGmailComposeSameTab,
+  openGmailAppIOS,
+  openWhatsAppWithText,
+} from "@/lib/share"
+import React, { useRef } from "react"
 
 interface RightDrawerProps {
   open: boolean
@@ -26,7 +28,9 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
   if (!receipt) return null
 
   const settings = loadSettings()
-  const captureRef = useRef<HTMLDivElement>(null) // ⬅️ what we convert to PDF/PNG
+
+  // for PNG capture of exactly what's visible here
+  const shareAreaRef = useRef<HTMLDivElement>(null)
 
   // ---------- Prefer backend-saved numbers; otherwise recompute with safe fallback ----------
   const isNum = (v: any) => typeof v === "number" && Number.isFinite(v)
@@ -48,6 +52,7 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
       receipt.receiptDiscountType,
       receipt.vatPercent,
     )
+
     const derivedSubtotal = (receipt.items || []).reduce((sum, it: any) => {
       const byAmount = Number(it?.amount ?? 0)
       const byCalc = Number(it?.qty ?? 0) * Number(it?.unitPrice ?? 0)
@@ -86,89 +91,114 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
     }
   }
 
-  // ---------- SHARE: EMAIL (PDF) ----------
+  // ---- Helpers for platform detection
+  const ua = typeof navigator !== "undefined" ? navigator.userAgent : ""
+  const isIOS = /iP(hone|od|ad)/i.test(ua)
+  const isAndroid = /Android/i.test(ua)
+  const isMobile = isIOS || isAndroid
+
+  // ---- Build the exact text summary format you approved
+  const buildTextSummary = () => {
+    const lines: string[] = []
+    lines.push("-----------------------------------")
+    lines.push("BELFIORE MEDICAL AESTHETICS")
+    lines.push("RECEIPT SUMMARY")
+    lines.push("-----------------------------------")
+    lines.push(`Receipt No: ${receipt.receiptNo || "-"}`)
+    lines.push(`Date: ${new Date(receipt.date).toLocaleString()}`)
+    lines.push(`Client: ${receipt.clientName || "-"}`)
+    lines.push(`Payment Method: ${receipt.paymentMethod || "-"}`)
+    lines.push("-----------------------------------")
+    lines.push("Items:")
+    receipt.items.forEach((it: any, idx: number) => {
+      const amt = it.amount ?? (Number(it.qty || 0) * Number(it.unitPrice || 0))
+      lines.push(`${idx + 1}. ${it.description || "-"} - ${formatCurrencyNGN(amt)}`)
+    })
+    lines.push("-----------------------------------")
+    lines.push(`Subtotal: ${formatCurrencyNGN(totals.subtotal)}`)
+    lines.push(`Discount: ${formatCurrencyNGN(totals.discount || 0)}`)
+    lines.push(`Total Amount: ${formatCurrencyNGN(totals.total)}`)
+    lines.push("-----------------------------------")
+    lines.push("For enquiries: info@belfiore.ng")
+    lines.push("Thank you for your business!")
+    return lines.join("\n")
+  }
+
+  // =========================
+  // EMAIL SHARE (ONE BUTTON)
+  // =========================
   const handleEmailShare = async () => {
-    const node = captureRef.current
-    if (!node) return
+    const subject = `Receipt ${receipt.receiptNo || ""} – ${settings?.businessName || "MyProof"}`
+    const bodyText = buildTextSummary()
 
-    // Get email or prompt for it (user can also leave it empty)
-    let to = (receipt.clientEmail || "").trim()
-    if (!to) {
-      const entered = window.prompt("Enter recipient email (leave empty to fill later in Gmail):")?.trim() || ""
-      to = entered
-    }
+    // If we have a DOM area to snapshot, try to create a PNG
+    const fileToShare = shareAreaRef.current
+      ? (await elementToImageFile(shareAreaRef.current, `Receipt-${receipt?.receiptNo || "MyProof"}.png`)).file
+      : null
 
-    // Build subject/body
-    const subject = `Receipt ${receipt.receiptNo} – ${settings?.businessName || "MyProof"}`
-    const body = [
-      "Please find your receipt details below",
-      "",
-      `Receipt No: ${receipt.receiptNo}`,
-      `Date: ${new Date(receipt.date).toLocaleString()}`,
-      `Client: ${receipt.clientName}`,
-      `Total: ${formatCurrencyNGN(totals.total)}`
-    ].join("\n")
+    // iOS: give user a frictionless path
+    if (isIOS) {
+      // Small chooser: OK = Mail with image attach, Cancel = Gmail app with text
+      const useAppleMail = window.confirm(
+        "Send with Apple Mail (attaches image)?\nTap “Cancel” to use Gmail app (text only)."
+      )
 
-    try {
-      // Create PDF file of the drawer area
-      const filename = `Receipt-${receipt?.receiptNo || "MyProof"}.pdf`
-      const { file } = await elementToPdfBlob(node, filename)
-
-      // Try native share with the attachment
-      const shared = await shareFile(file, { toEmail: to, subject, body })
-      if (!shared) {
-        // Fallback path already downloaded the file. Open Gmail compose in SAME TAB.
-        openGmailComposeSameTab({ to, subject, body })
+      if (useAppleMail && fileToShare && typeof (navigator as any).share === "function") {
+        try {
+          await (navigator as any).share({
+            title: subject,
+            text: "Please find your receipt details below",
+            files: [fileToShare] as any,
+          })
+          return
+        } catch (err) {
+          // fall through to Gmail-text if user cancels or share fails
+        }
       }
-    } catch (e) {
-      console.error("Email share failed:", e)
-      // Last resort: open Gmail compose with text only
-      openGmailComposeSameTab({ to, subject, body })
+
+      // Gmail app on iOS (text-only)
+      openGmailAppIOS({
+        to: (receipt.clientEmail || "").trim(),
+        subject,
+        body: bodyText,
+      })
+      return
     }
+
+    // ANDROID: share PNG (Gmail attaches reliably)
+    if (isAndroid && fileToShare && typeof (navigator as any).share === "function") {
+      try {
+        await (navigator as any).share({
+          title: subject,
+          text: "Please find your receipt details below",
+          files: [fileToShare] as any,
+        })
+        return
+      } catch (err) {
+        // fall back to Gmail web compose with text
+      }
+    }
+
+    // DESKTOP (or any fallback): open Gmail Web compose (same tab) with text
+    openGmailComposeSameTab({
+      to: (receipt.clientEmail || "").trim(),
+      subject,
+      body: bodyText,
+    })
   }
 
-  // ---------- SHARE: WHATSAPP (PNG) ----------
-  const handleWhatsAppShare = async () => {
-    const node = captureRef.current
-    if (!node) return
-
-    // Try to attach an image via native share (best chance to auto-attach)
-    const summary = [
-      `Receipt ${receipt.receiptNo}`,
-      `Date: ${new Date(receipt.date).toLocaleString()}`,
-      `Client: ${receipt.clientName}`,
-      `Total: ${formatCurrencyNGN(totals.total)}`
-    ].join("\n")
-
-    try {
-      const filename = `Receipt-${receipt?.receiptNo || "MyProof"}.png`
-      const { file } = await elementToImageFile(node, filename, 2)
-      const raw = (receipt?.clientPhone || "").replace(/\D+/g, "")
-      const phoneE164 =
-        raw.startsWith("0") ? `234${raw.slice(1)}` :
-        raw.startsWith("234") ? raw :
-        raw || undefined
-
-      const shared = await shareFile(file, { phoneE164, body: summary })
-      if (!shared) {
-        // Fallback: open WhatsApp Web with the summary text (user attaches image manually)
-        openWhatsAppWeb({ phoneE164, body: summary })
-      }
-    } catch (e) {
-      console.error("WhatsApp share failed:", e)
-      openWhatsAppWeb({ body: summary })
-    }
+  // WhatsApp share: text-only (stable across platforms)
+  const handleWhatsAppShare = () => {
+    const text = buildTextSummary()
+    openWhatsAppWithText(text)
   }
 
-  // PDF export button (kept as-is)
+  // PDF export (unchanged)
   const pdfMoney = (n: number) =>
     `NGN ${Number(n || 0).toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
   const downloadPdf = async () => {
-    const [{ jsPDF }, autoTableMod] = await Promise.all([
-      import("jspdf"),
-      import("jspdf-autotable"),
-    ])
+    const [{ jsPDF }, autoTableMod] = await Promise.all([import("jspdf"), import("jspdf-autotable")])
     const autoTable = (autoTableMod as any).default
 
     const fetchDataUrl = async (path: string) => {
@@ -224,7 +254,10 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
       `Date: ${new Date(receipt.date).toLocaleString()}`,
       `Client: ${receipt.clientName || "-"}`,
       `Status: ${receipt.status || "-"}`,
-    ].forEach((l) => { doc.text(l, margin, y); y += 16 })
+    ].forEach((l) => {
+      doc.text(l, margin, y)
+      y += 16
+    })
     y += 6
 
     autoTable(doc, {
@@ -272,8 +305,10 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
     y = (doc as any).lastAutoTable.finalY + 18
 
     if (receipt.amountInWords) {
-      doc.setFont("helvetica", "bold"); doc.setFontSize(12)
-      doc.text("Amount in Words:", margin, y); y += 16
+      doc.setFont("helvetica", "bold")
+      doc.setFontSize(12)
+      doc.text("Amount in Words:", margin, y)
+      y += 16
       doc.setFont("helvetica", "normal")
       const text = doc.splitTextToSize(receipt.amountInWords.toLowerCase(), contentWidth)
       doc.text(text, margin, y)
@@ -285,10 +320,17 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
     const sigX = pageWidth - margin - sigBlockWidth
     let sy = sigTop
 
-    doc.setFont("helvetica", "bold"); doc.setFontSize(12)
-    doc.text("BELFIORE", sigX + sigBlockWidth / 2, sy, { align: "center" }); sy += 8
-    doc.setDrawColor(160); doc.line(sigX, sy, sigX + sigBlockWidth, sy); sy += 16
-    doc.setFont("helvetica", "normal"); doc.setFontSize(11)
+    doc.setFont("helvetica", "bold")
+    doc.setFontSize(12)
+    doc.text("BELFIORE", sigX + sigBlockWidth / 2, sy, { align: "center" })
+    sy += 8
+
+    doc.setDrawColor(160)
+    doc.line(sigX, sy, sigX + sigBlockWidth, sy)
+    sy += 16
+
+    doc.setFont("helvetica", "normal")
+    doc.setFontSize(11)
     doc.text("For: BELFIORE", sigX + sigBlockWidth / 2, sy, { align: "center" })
 
     const filename = `Receipt_${receipt.receiptNo || "myproof"}.pdf`
@@ -304,6 +346,7 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
         <SheetHeader className="sticky top-0 z-10 bg-background border-b px-6 py-4">
           <div className="flex items-center justify-between gap-3">
             <SheetTitle className="text-base font-semibold">Receipt Details</SheetTitle>
+
             <div className="flex items-center gap-2">
               <span className="text-sm text-muted-foreground hidden sm:inline">Share to:</span>
 
@@ -328,8 +371,8 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
           </div>
         </SheetHeader>
 
-        {/* Body to capture as PDF/PNG */}
-        <div className="px-6 py-6" ref={captureRef}>
+        {/* Body to snapshot as PNG (this wrapper is what we capture) */}
+        <div ref={shareAreaRef} className="px-6 py-6 bg-white">
           {/* Header (logo + meta) */}
           <div className="text-center mb-6">
             <div className="flex justify-center">
