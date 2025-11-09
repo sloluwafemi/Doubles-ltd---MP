@@ -10,12 +10,11 @@ import { computeTotals, type Receipt } from "@/lib/totals"
 import Image from "next/image"
 import { loadSettings } from "@/lib/storage"
 
-// NEW: generate a PDF from a DOM node
-import { elementToPdfBlob } from "@/lib/pdf"
-// NEW: robust sharing helper (mobile attach / desktop fallback)
-import { sharePdfFile } from "@/lib/share"
-
+// NEW: capture & sharing helpers
 import React, { useRef } from "react"
+import { elementToPdfBlob } from "@/lib/pdf"
+import { elementToImageFile } from "@/lib/image"
+import { shareFile, openGmailComposeSameTab, openWhatsAppWeb } from "@/lib/share"
 
 interface RightDrawerProps {
   open: boolean
@@ -27,7 +26,7 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
   if (!receipt) return null
 
   const settings = loadSettings()
-  const printRef = useRef<HTMLDivElement>(null) // <— this wraps the visible receipt we’ll turn into PDF
+  const captureRef = useRef<HTMLDivElement>(null) // ⬅️ what we convert to PDF/PNG
 
   // ---------- Prefer backend-saved numbers; otherwise recompute with safe fallback ----------
   const isNum = (v: any) => typeof v === "number" && Number.isFinite(v)
@@ -49,7 +48,6 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
       receipt.receiptDiscountType,
       receipt.vatPercent,
     )
-
     const derivedSubtotal = (receipt.items || []).reduce((sum, it: any) => {
       const byAmount = Number(it?.amount ?? 0)
       const byCalc = Number(it?.qty ?? 0) * Number(it?.unitPrice ?? 0)
@@ -88,50 +86,89 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
     }
   }
 
-  // ============ NEW: EMAIL (PDF attach on mobile, Gmail compose on desktop) ============
+  // ---------- SHARE: EMAIL (PDF) ----------
   const handleEmailShare = async () => {
-    if (!printRef.current) return
+    const node = captureRef.current
+    if (!node) return
 
-    // 1) Who to send to
-    let to = (receipt?.clientEmail || "").trim()
+    // Get email or prompt for it (user can also leave it empty)
+    let to = (receipt.clientEmail || "").trim()
     if (!to) {
-      to = window.prompt("Enter recipient email address:")?.trim() || ""
-      if (!to) return
+      const entered = window.prompt("Enter recipient email (leave empty to fill later in Gmail):")?.trim() || ""
+      to = entered
     }
 
-    // 2) Make the PDF from the drawer’s content
-    const filename = `Receipt-${receipt?.receiptNo || "MyProof"}.pdf`
-    const { file } = await elementToPdfBlob(printRef.current, filename)
+    // Build subject/body
+    const subject = `Receipt ${receipt.receiptNo} – ${settings?.businessName || "MyProof"}`
+    const body = [
+      "Please find your receipt details below",
+      "",
+      `Receipt No: ${receipt.receiptNo}`,
+      `Date: ${new Date(receipt.date).toLocaleString()}`,
+      `Client: ${receipt.clientName}`,
+      `Total: ${formatCurrencyNGN(totals.total)}`
+    ].join("\n")
 
-    // 3) Compose info
-    const subject = `Receipt ${receipt?.receiptNo || ""} – ${settings?.businessName || "MyProof"}`
-    const body = "Please find your receipt details below"
+    try {
+      // Create PDF file of the drawer area
+      const filename = `Receipt-${receipt?.receiptNo || "MyProof"}.pdf`
+      const { file } = await elementToPdfBlob(node, filename)
 
-    // 4) Share:
-    //    - Mobile: native share sheet attaches the PDF.
-    //    - Desktop: we download the PDF then open Gmail compose prefilled.
-    await sharePdfFile(file, { toEmail: to, subject, body })
+      // Try native share with the attachment
+      const shared = await shareFile(file, { toEmail: to, subject, body })
+      if (!shared) {
+        // Fallback path already downloaded the file. Open Gmail compose in SAME TAB.
+        openGmailComposeSameTab({ to, subject, body })
+      }
+    } catch (e) {
+      console.error("Email share failed:", e)
+      // Last resort: open Gmail compose with text only
+      openGmailComposeSameTab({ to, subject, body })
+    }
   }
 
-  // ============ WhatsApp text share (unchanged) ============
-  const handleWhatsAppShare = () => {
-    const text = encodeURIComponent(
-      [
-        `Receipt ${receipt.receiptNo}`,
-        `Date: ${new Date(receipt.date).toLocaleString()}`,
-        `Client: ${receipt.clientName}`,
-        `Total: ${formatCurrencyNGN(totals.total)}`,
-      ].join("\n"),
-    )
-    window.open(`https://wa.me/?text=${text}`, "_blank")
+  // ---------- SHARE: WHATSAPP (PNG) ----------
+  const handleWhatsAppShare = async () => {
+    const node = captureRef.current
+    if (!node) return
+
+    // Try to attach an image via native share (best chance to auto-attach)
+    const summary = [
+      `Receipt ${receipt.receiptNo}`,
+      `Date: ${new Date(receipt.date).toLocaleString()}`,
+      `Client: ${receipt.clientName}`,
+      `Total: ${formatCurrencyNGN(totals.total)}`
+    ].join("\n")
+
+    try {
+      const filename = `Receipt-${receipt?.receiptNo || "MyProof"}.png`
+      const { file } = await elementToImageFile(node, filename, 2)
+      const raw = (receipt?.clientPhone || "").replace(/\D+/g, "")
+      const phoneE164 =
+        raw.startsWith("0") ? `234${raw.slice(1)}` :
+        raw.startsWith("234") ? raw :
+        raw || undefined
+
+      const shared = await shareFile(file, { phoneE164, body: summary })
+      if (!shared) {
+        // Fallback: open WhatsApp Web with the summary text (user attaches image manually)
+        openWhatsAppWeb({ phoneE164, body: summary })
+      }
+    } catch (e) {
+      console.error("WhatsApp share failed:", e)
+      openWhatsAppWeb({ body: summary })
+    }
   }
 
-  // PDF export (download only)
+  // PDF export button (kept as-is)
   const pdfMoney = (n: number) =>
     `NGN ${Number(n || 0).toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
   const downloadPdf = async () => {
-    const [{ jsPDF }, autoTableMod] = await Promise.all([import("jspdf"), import("jspdf-autotable")])
+    const [{ jsPDF }, autoTableMod] = await Promise.all([
+      import("jspdf"),
+      import("jspdf-autotable"),
+    ])
     const autoTable = (autoTableMod as any).default
 
     const fetchDataUrl = async (path: string) => {
@@ -161,6 +198,7 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
     const doc = new jsPDF({ unit: "pt" })
     const margin = 48
     const pageWidth = doc.internal.pageSize.getWidth()
+    const pageHeight = doc.internal.pageSize.getHeight()
     const contentWidth = pageWidth - margin * 2
     let y = margin
 
@@ -186,10 +224,7 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
       `Date: ${new Date(receipt.date).toLocaleString()}`,
       `Client: ${receipt.clientName || "-"}`,
       `Status: ${receipt.status || "-"}`,
-    ].forEach((l) => {
-      doc.text(l, margin, y)
-      y += 16
-    })
+    ].forEach((l) => { doc.text(l, margin, y); y += 16 })
     y += 6
 
     autoTable(doc, {
@@ -234,17 +269,27 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
         }
       },
     })
+    y = (doc as any).lastAutoTable.finalY + 18
 
     if (receipt.amountInWords) {
-      y = (doc as any).lastAutoTable.finalY + 18
-      doc.setFont("helvetica", "bold")
-      doc.setFontSize(12)
-      doc.text("Amount in Words:", margin, y)
-      y += 16
+      doc.setFont("helvetica", "bold"); doc.setFontSize(12)
+      doc.text("Amount in Words:", margin, y); y += 16
       doc.setFont("helvetica", "normal")
       const text = doc.splitTextToSize(receipt.amountInWords.toLowerCase(), contentWidth)
       doc.text(text, margin, y)
+      y += text.length * 14
     }
+
+    const sigTop = Math.max(y + 40, pageHeight - margin - 90)
+    const sigBlockWidth = 240
+    const sigX = pageWidth - margin - sigBlockWidth
+    let sy = sigTop
+
+    doc.setFont("helvetica", "bold"); doc.setFontSize(12)
+    doc.text("BELFIORE", sigX + sigBlockWidth / 2, sy, { align: "center" }); sy += 8
+    doc.setDrawColor(160); doc.line(sigX, sy, sigX + sigBlockWidth, sy); sy += 16
+    doc.setFont("helvetica", "normal"); doc.setFontSize(11)
+    doc.text("For: BELFIORE", sigX + sigBlockWidth / 2, sy, { align: "center" })
 
     const filename = `Receipt_${receipt.receiptNo || "myproof"}.pdf`
     doc.save(filename)
@@ -259,7 +304,6 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
         <SheetHeader className="sticky top-0 z-10 bg-background border-b px-6 py-4">
           <div className="flex items-center justify-between gap-3">
             <SheetTitle className="text-base font-semibold">Receipt Details</SheetTitle>
-
             <div className="flex items-center gap-2">
               <span className="text-sm text-muted-foreground hidden sm:inline">Share to:</span>
 
@@ -284,8 +328,8 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
           </div>
         </SheetHeader>
 
-        {/* We wrap ONLY the visible receipt body in a ref so we can PDF it for sharing */}
-        <div ref={printRef} className="px-6 py-6 bg-white">
+        {/* Body to capture as PDF/PNG */}
+        <div className="px-6 py-6" ref={captureRef}>
           {/* Header (logo + meta) */}
           <div className="text-center mb-6">
             <div className="flex justify-center">
@@ -318,7 +362,7 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
             {receipt.clientId && <div>Client ID / MRN: {receipt.clientId}</div>}
           </div>
 
-          {/* Items Table (S/N like print) */}
+          {/* Items Table */}
           <div className="border rounded-lg overflow-hidden overflow-x-auto mb-6">
             <Table>
               <TableHeader>
