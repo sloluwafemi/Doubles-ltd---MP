@@ -29,7 +29,7 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
 
   const settings = loadSettings()
 
-  // for PNG capture of exactly what's visible here
+  // capture exactly this section as PNG (mobile-only paths)
   const shareAreaRef = useRef<HTMLDivElement>(null)
 
   // ---------- Prefer backend-saved numbers; otherwise recompute with safe fallback ----------
@@ -91,13 +91,12 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
     }
   }
 
-  // ---- Helpers for platform detection
+  // ---- UA detection (kept simple)
   const ua = typeof navigator !== "undefined" ? navigator.userAgent : ""
   const isIOS = /iP(hone|od|ad)/i.test(ua)
   const isAndroid = /Android/i.test(ua)
-  const isMobile = isIOS || isAndroid
 
-  // ---- Build the exact text summary format you approved
+  // ---- Build your approved text summary
   const buildTextSummary = () => {
     const lines: string[] = []
     lines.push("-----------------------------------")
@@ -130,64 +129,64 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
   const handleEmailShare = async () => {
     const subject = `Receipt ${receipt.receiptNo || ""} – ${settings?.businessName || "MyProof"}`
     const bodyText = buildTextSummary()
+    const to = (receipt.clientEmail || "").trim()
 
-    // If we have a DOM area to snapshot, try to create a PNG
-    const fileToShare = shareAreaRef.current
-      ? (await elementToImageFile(shareAreaRef.current, `Receipt-${receipt?.receiptNo || "MyProof"}.png`)).file
-      : null
-
-    // iOS: give user a frictionless path
+    // iOS path: try Apple Mail with PNG; if user declines or PNG fails, use Gmail app with text
     if (isIOS) {
-      // Small chooser: OK = Mail with image attach, Cancel = Gmail app with text
       const useAppleMail = window.confirm(
         "Send with Apple Mail (attaches image)?\nTap “Cancel” to use Gmail app (text only)."
       )
-
-      if (useAppleMail && fileToShare && typeof (navigator as any).share === "function") {
-        try {
-          await (navigator as any).share({
-            title: subject,
-            text: "Please find your receipt details below",
-            files: [fileToShare] as any,
-          })
-          return
-        } catch (err) {
-          // fall through to Gmail-text if user cancels or share fails
+      if (useAppleMail) {
+        if (typeof (navigator as any).share === "function" && shareAreaRef.current) {
+          try {
+            const { file } = await elementToImageFile(
+              shareAreaRef.current,
+              `Receipt-${receipt?.receiptNo || "MyProof"}.png`
+            )
+            await (navigator as any).share({
+              title: subject,
+              text: "Please find your receipt details below",
+              files: [file] as any,
+            })
+            return
+          } catch (err) {
+            // html2canvas can fail on modern color functions (oklch). Fall through to Gmail text.
+            console.warn("PNG share failed on iOS, using Gmail text:", err)
+          }
         }
       }
-
-      // Gmail app on iOS (text-only)
-      openGmailAppIOS({
-        to: (receipt.clientEmail || "").trim(),
-        subject,
-        body: bodyText,
-      })
+      // Gmail iOS (text-only)
+      openGmailAppIOS({ to, subject, body: bodyText })
       return
     }
 
-    // ANDROID: share PNG (Gmail attaches reliably)
-    if (isAndroid && fileToShare && typeof (navigator as any).share === "function") {
-      try {
-        await (navigator as any).share({
-          title: subject,
-          text: "Please find your receipt details below",
-          files: [fileToShare] as any,
-        })
-        return
-      } catch (err) {
-        // fall back to Gmail web compose with text
+    // Android path: try Web Share with PNG; if it fails, fall back to Gmail web compose with text
+    if (isAndroid) {
+      if (typeof (navigator as any).share === "function" && shareAreaRef.current) {
+        try {
+          const { file } = await elementToImageFile(
+            shareAreaRef.current,
+            `Receipt-${receipt?.receiptNo || "MyProof"}.png`
+          )
+          await (navigator as any).share({
+            title: subject,
+            text: "Please find your receipt details below",
+            files: [file] as any,
+          })
+          return
+        } catch (err) {
+          console.warn("PNG share failed on Android, opening Gmail web with text:", err)
+        }
       }
+      openGmailComposeSameTab({ to, subject, body: bodyText })
+      return
     }
 
-    // DESKTOP (or any fallback): open Gmail Web compose (same tab) with text
-    openGmailComposeSameTab({
-      to: (receipt.clientEmail || "").trim(),
-      subject,
-      body: bodyText,
-    })
+    // Desktop (and any other): NEVER try to render PNG -> go straight to Gmail web with text
+    openGmailComposeSameTab({ to, subject, body: bodyText })
   }
 
-  // WhatsApp share: text-only (stable across platforms)
+  // WhatsApp share: text-only (stable everywhere)
   const handleWhatsAppShare = () => {
     const text = buildTextSummary()
     openWhatsAppWithText(text)
@@ -371,7 +370,7 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
           </div>
         </SheetHeader>
 
-        {/* Body to snapshot as PNG (this wrapper is what we capture) */}
+        {/* This wrapper is what gets snapshotted for PNG */}
         <div ref={shareAreaRef} className="px-6 py-6 bg-white">
           {/* Header (logo + meta) */}
           <div className="text-center mb-6">
