@@ -7,8 +7,15 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Mail, MessageCircle, X, Download } from "lucide-react"
 import { formatCurrencyNGN } from "@/lib/currency"
 import { computeTotals, type Receipt } from "@/lib/totals"
-import Image from "next/image"                          // ⬅️ added
-import { loadSettings } from "@/lib/storage"            // ⬅️ added
+import Image from "next/image"
+import { loadSettings } from "@/lib/storage"
+
+// NEW: generate a PDF from a DOM node
+import { elementToPdfBlob } from "@/lib/pdf"
+// NEW: robust sharing helper (mobile attach / desktop fallback)
+import { sharePdfFile } from "@/lib/share"
+
+import React, { useRef } from "react"
 
 interface RightDrawerProps {
   open: boolean
@@ -20,11 +27,11 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
   if (!receipt) return null
 
   const settings = loadSettings()
+  const printRef = useRef<HTMLDivElement>(null) // <— this wraps the visible receipt we’ll turn into PDF
 
   // ---------- Prefer backend-saved numbers; otherwise recompute with safe fallback ----------
   const isNum = (v: any) => typeof v === "number" && Number.isFinite(v)
 
-  // If the backend stored these, trust them first.
   const savedTotalsAvailable = isNum((receipt as any).total) && isNum((receipt as any).subtotal)
   let totals: { subtotal: number; discount: number; vat: number; total: number }
 
@@ -36,7 +43,6 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
       total: (receipt as any).total,
     }
   } else {
-    // Compute from item rows + receipt-level fields
     const computed = computeTotals(
       receipt.items,
       receipt.receiptDiscountValue,
@@ -44,7 +50,6 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
       receipt.vatPercent,
     )
 
-    // Fallback if for any reason the computed total is invalid
     const derivedSubtotal = (receipt.items || []).reduce((sum, it: any) => {
       const byAmount = Number(it?.amount ?? 0)
       const byCalc = Number(it?.qty ?? 0) * Number(it?.unitPrice ?? 0)
@@ -83,19 +88,32 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
     }
   }
 
-  const handleEmailShare = () => {
-    const subject = encodeURIComponent(`Receipt ${receipt.receiptNo}`)
-    const body = encodeURIComponent(
-      [
-        `Receipt No: ${receipt.receiptNo}`,
-        `Date: ${new Date(receipt.date).toLocaleString()}`,
-        `Client: ${receipt.clientName}`,
-        `Total: ${formatCurrencyNGN(totals.total)}`,
-      ].join("\n"),
-    )
-    window.open(`mailto:?subject=${subject}&body=${body}`, "_blank")
+  // ============ NEW: EMAIL (PDF attach on mobile, Gmail compose on desktop) ============
+  const handleEmailShare = async () => {
+    if (!printRef.current) return
+
+    // 1) Who to send to
+    let to = (receipt?.clientEmail || "").trim()
+    if (!to) {
+      to = window.prompt("Enter recipient email address:")?.trim() || ""
+      if (!to) return
+    }
+
+    // 2) Make the PDF from the drawer’s content
+    const filename = `Receipt-${receipt?.receiptNo || "MyProof"}.pdf`
+    const { file } = await elementToPdfBlob(printRef.current, filename)
+
+    // 3) Compose info
+    const subject = `Receipt ${receipt?.receiptNo || ""} – ${settings?.businessName || "MyProof"}`
+    const body = "Please find your receipt details below"
+
+    // 4) Share:
+    //    - Mobile: native share sheet attaches the PDF.
+    //    - Desktop: we download the PDF then open Gmail compose prefilled.
+    await sharePdfFile(file, { toEmail: to, subject, body })
   }
 
+  // ============ WhatsApp text share (unchanged) ============
   const handleWhatsAppShare = () => {
     const text = encodeURIComponent(
       [
@@ -108,173 +126,129 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
     window.open(`https://wa.me/?text=${text}`, "_blank")
   }
 
-  // PDF export (kept, but now uses the corrected 'totals')
+  // PDF export (download only)
   const pdfMoney = (n: number) =>
     `NGN ${Number(n || 0).toLocaleString("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
   const downloadPdf = async () => {
-  const [{ jsPDF }, autoTableMod] = await Promise.all([
-    import("jspdf"),
-    import("jspdf-autotable"),
-  ]);
-  const autoTable = (autoTableMod as any).default;
+    const [{ jsPDF }, autoTableMod] = await Promise.all([import("jspdf"), import("jspdf-autotable")])
+    const autoTable = (autoTableMod as any).default
 
-  // --- helpers: fetch image from /public -> dataURL (robust to spaces/case) ---
-  const fetchDataUrl = async (path: string) => {
-    const res = await fetch(encodeURI(path));
-    if (!res.ok) throw new Error(`fetch failed: ${path}`);
-    const blob = await res.blob();
-    const reader = new FileReader();
-    return await new Promise<string>((resolve, reject) => {
-      reader.onloadend = () => resolve(reader.result as string);
-      reader.onerror = reject;
-      reader.readAsDataURL(blob);
-    });
-  };
-
-  const tryLoadLogo = async () => {
-    // Try a few likely filenames (you can trim this if you know the exact one)
-    const candidates = [
-      "/Belfiore logo.png",
-      
-    ];
-    for (const p of candidates) {
-      try {
-        const dataUrl = await fetchDataUrl(p);
-        // Guess format from extension (defaults to PNG)
-        const fmt = p.toLowerCase().endsWith(".jpg") || p.toLowerCase().endsWith(".jpeg") ? "JPEG" : "PNG";
-        return { dataUrl, fmt: fmt as "PNG" | "JPEG" };
-      } catch {
-        /* try next */
-      }
+    const fetchDataUrl = async (path: string) => {
+      const res = await fetch(encodeURI(path))
+      if (!res.ok) throw new Error(`fetch failed: ${path}`)
+      const blob = await res.blob()
+      const reader = new FileReader()
+      return await new Promise<string>((resolve, reject) => {
+        reader.onloadend = () => resolve(reader.result as string)
+        reader.onerror = reject
+        reader.readAsDataURL(blob)
+      })
     }
-    return null;
-  };
-  // ---------------------------------------------------------------------------
 
-  const doc = new jsPDF({ unit: "pt" });
-  const margin = 48;
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const pageHeight = doc.internal.pageSize.getHeight();
-  const contentWidth = pageWidth - margin * 2;
-  let y = margin;
-
-  // Logo (top-left). Safe if it fails → we just continue.
-  try {
-    const logo = await tryLoadLogo();
-    if (logo) {
-      const logoW = 140;
-      // jsPDF can auto-scale, we don't know original size here; use a modest height
-      const logoH = 40;
-      doc.addImage(logo.dataUrl, logo.fmt, margin, y - 12, logoW, logoH);
-      y += logoH + 8;
-    }
-  } catch {
-    /* ignore */
-  }
-
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(20);
-  doc.text("Receipt", margin, y);
-  y += 28;
-
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(11);
-  [
-    `Receipt No: ${receipt.receiptNo || "-"}`,
-    `Date: ${new Date(receipt.date).toLocaleString()}`,
-    `Client: ${receipt.clientName || "-"}`,
-    `Status: ${receipt.status || "-"}`,
-  ].forEach((l) => {
-    doc.text(l, margin, y);
-    y += 16;
-  });
-  y += 6;
-
-  autoTable(doc, {
-    startY: y,
-    head: [["Description", "Qty", "Amount"]],
-    body: receipt.items.map((it: any) => [
-      it.description || "",
-      String(it.qty ?? 0),
-      pdfMoney(
-        Number(it.amount ?? 0) ||
-          Number(it.qty || 0) * Number(it.unitPrice || 0)
-      ),
-    ]),
-    styles: { font: "helvetica", fontSize: 10, cellPadding: 6 },
-    headStyles: { fillColor: [245, 245, 245], textColor: 0, halign: "left" },
-    columnStyles: { 1: { halign: "right", cellWidth: 60 }, 2: { halign: "right", cellWidth: 120 } },
-    theme: "grid",
-    margin: { left: margin, right: margin },
-    tableWidth: contentWidth,
-  });
-  y = (doc as any).lastAutoTable.finalY + 18;
-
-  const totalsRows: Array<[string, string]> = [
-    ["Subtotal:", pdfMoney(totals.subtotal)],
-    ...(totals.discount > 0 ? [["Discount:", `- ${pdfMoney(totals.discount)}`]] : []),
-    ...(totals.vat > 0 ? [["VAT:", pdfMoney(totals.vat)]] : []),
-    ["Total:", pdfMoney(totals.total)],
-    ["Amount Received:", pdfMoney(receipt.amountReceived || 0)],
-    ["Balance:", pdfMoney((totals.total || 0) - (receipt.amountReceived || 0))],
-  ];
-
-  const totalsTableWidth = Math.min(320, contentWidth);
-  autoTable(doc, {
-    startY: y,
-    head: [["", ""]],
-    body: totalsRows,
-    styles: { font: "helvetica", fontSize: 11, cellPadding: 6 },
-    theme: "plain",
-    columnStyles: { 0: { halign: "left" }, 1: { halign: "right" } },
-    margin: { left: pageWidth - margin - totalsTableWidth, right: margin },
-    tableWidth: totalsTableWidth,
-    didParseCell: (data: any) => {
-      if (data.section === "body" && totalsRows[data.row.index][0] === "Total:") {
-        data.cell.styles.fontStyle = "bold";
+    const tryLoadLogo = async () => {
+      const candidates = ["/Belfiore logo.png"]
+      for (const p of candidates) {
+        try {
+          const dataUrl = await fetchDataUrl(p)
+          const fmt = p.toLowerCase().endsWith(".jpg") || p.toLowerCase().endsWith(".jpeg") ? "JPEG" : "PNG"
+          return { dataUrl, fmt: fmt as "PNG" | "JPEG" }
+        } catch {}
       }
-    },
-  });
-  y = (doc as any).lastAutoTable.finalY + 18;
+      return null
+    }
 
-  if (receipt.amountInWords) {
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(12);
-    doc.text("Amount in Words:", margin, y);
-    y += 16;
-    doc.setFont("helvetica", "normal");
-    const text = doc.splitTextToSize(
-      receipt.amountInWords.toLowerCase(),
-      contentWidth
-    );
-    doc.text(text, margin, y);
-    y += text.length * 14;
+    const doc = new jsPDF({ unit: "pt" })
+    const margin = 48
+    const pageWidth = doc.internal.pageSize.getWidth()
+    const contentWidth = pageWidth - margin * 2
+    let y = margin
+
+    try {
+      const logo = await tryLoadLogo()
+      if (logo) {
+        const logoW = 140
+        const logoH = 40
+        doc.addImage(logo.dataUrl, logo.fmt, margin, y - 12, logoW, logoH)
+        y += logoH + 8
+      }
+    } catch {}
+
+    doc.setFont("helvetica", "bold")
+    doc.setFontSize(20)
+    doc.text("Receipt", margin, y)
+    y += 28
+
+    doc.setFont("helvetica", "normal")
+    doc.setFontSize(11)
+    ;[
+      `Receipt No: ${receipt.receiptNo || "-"}`,
+      `Date: ${new Date(receipt.date).toLocaleString()}`,
+      `Client: ${receipt.clientName || "-"}`,
+      `Status: ${receipt.status || "-"}`,
+    ].forEach((l) => {
+      doc.text(l, margin, y)
+      y += 16
+    })
+    y += 6
+
+    autoTable(doc, {
+      startY: y,
+      head: [["Description", "Qty", "Amount"]],
+      body: receipt.items.map((it: any) => [
+        it.description || "",
+        String(it.qty ?? 0),
+        pdfMoney(Number(it.amount ?? 0) || Number(it.qty || 0) * Number(it.unitPrice || 0)),
+      ]),
+      styles: { font: "helvetica", fontSize: 10, cellPadding: 6 },
+      headStyles: { fillColor: [245, 245, 245], textColor: 0, halign: "left" },
+      columnStyles: { 1: { halign: "right", cellWidth: 60 }, 2: { halign: "right", cellWidth: 120 } },
+      theme: "grid",
+      margin: { left: margin, right: margin },
+      tableWidth: contentWidth,
+    })
+    y = (doc as any).lastAutoTable.finalY + 18
+
+    const totalsRows: Array<[string, string]> = [
+      ["Subtotal:", pdfMoney(totals.subtotal)],
+      ...(totals.discount > 0 ? [["Discount:", `- ${pdfMoney(totals.discount)}`]] : []),
+      ...(totals.vat > 0 ? [["VAT:", pdfMoney(totals.vat)]] : []),
+      ["Total:", pdfMoney(totals.total)],
+      ["Amount Received:", pdfMoney(receipt.amountReceived || 0)],
+      ["Balance:", pdfMoney((totals.total || 0) - (receipt.amountReceived || 0))],
+    ]
+
+    const totalsTableWidth = Math.min(320, contentWidth)
+    autoTable(doc, {
+      startY: y,
+      head: [["", ""]],
+      body: totalsRows,
+      styles: { font: "helvetica", fontSize: 11, cellPadding: 6 },
+      theme: "plain",
+      columnStyles: { 0: { halign: "left" }, 1: { halign: "right" } },
+      margin: { left: pageWidth - margin - totalsTableWidth, right: margin },
+      tableWidth: totalsTableWidth,
+      didParseCell: (data: any) => {
+        if (data.section === "body" && totalsRows[data.row.index][0] === "Total:") {
+          data.cell.styles.fontStyle = "bold"
+        }
+      },
+    })
+
+    if (receipt.amountInWords) {
+      y = (doc as any).lastAutoTable.finalY + 18
+      doc.setFont("helvetica", "bold")
+      doc.setFontSize(12)
+      doc.text("Amount in Words:", margin, y)
+      y += 16
+      doc.setFont("helvetica", "normal")
+      const text = doc.splitTextToSize(receipt.amountInWords.toLowerCase(), contentWidth)
+      doc.text(text, margin, y)
+    }
+
+    const filename = `Receipt_${receipt.receiptNo || "myproof"}.pdf`
+    doc.save(filename)
   }
-
-  // Signature block (bottom-right)
-  const sigTop = Math.max(y + 40, pageHeight - margin - 90);
-  const sigBlockWidth = 240;
-  const sigX = pageWidth - margin - sigBlockWidth;
-  let sy = sigTop;
-
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(12);
-  doc.text("BELFIORE", sigX + sigBlockWidth / 2, sy, { align: "center" });
-  sy += 8;
-
-  doc.setDrawColor(160);
-  doc.line(sigX, sy, sigX + sigBlockWidth, sy);
-  sy += 16;
-
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(11);
-  doc.text("For: BELFIORE", sigX + sigBlockWidth / 2, sy, { align: "center" });
-
-  const filename = `Receipt_${receipt.receiptNo || "myproof"}.pdf`;
-  doc.save(filename);
-};
-
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -310,8 +284,8 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
           </div>
         </SheetHeader>
 
-        {/* Body — now mirrors the print preview layout */}
-        <div className="px-6 py-6">
+        {/* We wrap ONLY the visible receipt body in a ref so we can PDF it for sharing */}
+        <div ref={printRef} className="px-6 py-6 bg-white">
           {/* Header (logo + meta) */}
           <div className="text-center mb-6">
             <div className="flex justify-center">
@@ -370,7 +344,7 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
             </Table>
           </div>
 
-          {/* Totals (same order/labels as print) */}
+          {/* Totals */}
           <div className="mb-6">
             <div className="flex justify-between">
               <span>Subtotal:</span>
@@ -402,7 +376,7 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
             </div>
           )}
 
-          {/* Payment Info (to mirror print wording) */}
+          {/* Payment Info */}
           <div className="mb-6">
             <div className="flex items-center gap-4 mb-2">
               <span className="font-semibold">Mode of Payment:</span>
@@ -417,7 +391,7 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
             {receipt.reference && <div>Reference: {receipt.reference}</div>}
           </div>
 
-          {/* Signature (right side only, like print preview) */}
+          {/* Signature */}
           <div className="mt-12 flex justify-end">
             <div className="text-center">
               <div className="h-10 flex items-end justify-center">
