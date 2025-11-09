@@ -1,22 +1,30 @@
 // lib/pdf.ts
-// Generate a PDF Blob from a DOM node (A4 portrait) using html2canvas + jsPDF
-// Works well with your existing print preview UI.
+// Generate a PDF Blob from a DOM node (A4 portrait) using html2canvas + jsPDF.
+// Hardened for mobile sharing (proper File type) and long content.
 
-export async function elementToPdfBlob(el: HTMLElement, filename = "receipt.pdf"): Promise<{ blob: Blob; file: File; }> {
+export async function elementToPdfBlob(
+  el: HTMLElement,
+  filename = "receipt.pdf"
+): Promise<{ blob: Blob; file: File }> {
   const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
     import("html2canvas"),
     import("jspdf"),
   ]);
 
-  // Scale up for crisper text on mobile shares
-  const scale = 2;
+  // Higher scale = crisper text in the PDF (esp. on iOS share)
+  const scale = Math.min(3, window.devicePixelRatio ? window.devicePixelRatio * 2 : 2);
 
+  // Render element to canvas
   const canvas = await html2canvas(el, {
     scale,
-    windowWidth: el.scrollWidth,
-    windowHeight: el.scrollHeight,
     backgroundColor: "#ffffff",
     useCORS: true,
+    windowWidth: el.scrollWidth,
+    windowHeight: el.scrollHeight,
+    // Avoid vertical/horizontal offset issues when the page is scrolled
+    scrollX: -window.scrollX,
+    scrollY: -window.scrollY,
+    removeContainer: true,
   });
 
   // Fit to A4 portrait
@@ -26,38 +34,54 @@ export async function elementToPdfBlob(el: HTMLElement, filename = "receipt.pdf"
   const pageWidth = pdf.internal.pageSize.getWidth();
   const pageHeight = pdf.internal.pageSize.getHeight();
 
-  // Compute scaled image size to fit page
+  // Size to page width; compute resulting height
   const imgWidth = pageWidth;
   const imgHeight = (canvas.height * imgWidth) / canvas.width;
 
-  let y = 0;
+  let yPt = 0;
+
   if (imgHeight <= pageHeight) {
+    // Single page
     pdf.addImage(imgData, "JPEG", 0, 0, imgWidth, imgHeight, undefined, "FAST");
   } else {
-    // If content is longer than one page, slice into multiple pages
-    let remainingHeight = imgHeight;
-    const pageCanvas = document.createElement("canvas");
-    const pageCtx = pageCanvas.getContext("2d")!;
+    // Multi-page: slice the big canvas into page-height chunks (in pixels)
     const pageHeightPx = Math.floor((pageHeight * canvas.height) / imgHeight);
     const pageWidthPx = canvas.width;
 
+    const pageCanvas = document.createElement("canvas");
     pageCanvas.width = pageWidthPx;
     pageCanvas.height = pageHeightPx;
+    const pageCtx = pageCanvas.getContext("2d")!;
 
-    let sY = 0;
-    while (remainingHeight > 0) {
+    let sY = 0; // source Y on the big canvas
+    let remainingPt = imgHeight; // remaining height in PDF points
+
+    while (remainingPt > 0) {
       pageCtx.clearRect(0, 0, pageWidthPx, pageHeightPx);
-      pageCtx.drawImage(canvas, 0, sY, pageWidthPx, pageHeightPx, 0, 0, pageWidthPx, pageHeightPx);
+      pageCtx.drawImage(
+        canvas,
+        0,
+        sY,
+        pageWidthPx,
+        pageHeightPx,
+        0,
+        0,
+        pageWidthPx,
+        pageHeightPx
+      );
+
       const pageImg = pageCanvas.toDataURL("image/jpeg", 0.95);
-      if (y === 0) {
+
+      if (yPt === 0) {
         pdf.addImage(pageImg, "JPEG", 0, 0, imgWidth, pageHeight, undefined, "FAST");
       } else {
         pdf.addPage();
         pdf.addImage(pageImg, "JPEG", 0, 0, imgWidth, pageHeight, undefined, "FAST");
       }
-      remainingHeight -= pageHeight;
+
       sY += pageHeightPx;
-      y += pageHeight;
+      yPt += pageHeight;
+      remainingPt -= pageHeight;
     }
   }
 
