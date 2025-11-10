@@ -344,7 +344,7 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
           <div className="text-center mb-6">
             <div className="flex justify-center">
              <img
-  src="/belfiore-logo.png"  /* canonical; keep the file as well */
+  src="/Belfiore-logo.png"  /* canonical; keep the file as well */
   onError={(e) => {
     // fallbacks for legacy paths/casing/spaces
     const img = e.currentTarget as HTMLImageElement
