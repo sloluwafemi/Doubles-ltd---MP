@@ -100,14 +100,14 @@ export function PrintPreviewDialog({ open, onOpenChange, receipt, settings }: Pr
             {/* Logo */}
             <div className="flex justify-center">
               <img
-                src="/Belfiore-logo.png"  /* canonical; keep the file as well */
+                src="/Doubles-Logo.png"  /* canonical; keep the file as well */
                 onError={(e) => {
                   // fallbacks for legacy paths/casing/spaces
                   const img = e.currentTarget as HTMLImageElement
                   const fallbacks = [
-                    "/belfiore logo.png",
-                    "/Belfiore logo.png",
-                    "/Belfiore-logo.png",
+                    "/logo.png",
+                    "/logo.png",
+                    "/logo.png",
                   ]
                   const next = fallbacks.shift()
                   if (next) img.src = next
@@ -204,7 +204,7 @@ export function PrintPreviewDialog({ open, onOpenChange, receipt, settings }: Pr
             {receipt.reference && <div>Reference: {receipt.reference}</div>}
           </div>
 
-          {/* Signature Lines (only BELFIORE side) */}
+          {/* Signature Lines (only Doubles side) */}
           <div className="mt-12 flex justify-end">
             <div className="text-center">
               <div className="h-10 flex items-end justify-center">
