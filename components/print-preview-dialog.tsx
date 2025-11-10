@@ -120,14 +120,28 @@ export function PrintPreviewDialog({ open, onOpenChange, receipt, settings }: Pr
           <div className="text-center mb-6">
             {/* Logo */}
             <div className="flex justify-center">
-              <Image
-                src="/belfiore logo.png"
-                alt={settings?.businessName || "BEL FIORE"}
-                width={200}
-                height={200}
-                className="h-12 w-auto"
-                priority
-              />
+              <img
+  src="/belfiore-logo.png"  /* canonical; keep the file as well */
+  onError={(e) => {
+    // fallbacks for legacy paths/casing/spaces
+    const img = e.currentTarget as HTMLImageElement
+    const fallbacks = [
+      "/belfiore logo.png",
+      "/Belfiore logo.png",
+      "/Belfiore-logo.png",
+    ]
+    const next = fallbacks.shift()
+    if (next) img.src = next
+  }}
+  alt={settings?.businessName || "BEL FIORE"}
+  width={200}
+  height={48}
+  style={{ height: 48, width: "auto" }}
+  crossOrigin="anonymous"
+  decoding="sync"
+  loading="eager"
+/>
+
             </div>
             <div className="text-sm mt-2">
               <div>Receipt No: {receipt.receiptNo}</div>
