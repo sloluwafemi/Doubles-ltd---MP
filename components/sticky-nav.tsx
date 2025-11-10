@@ -28,7 +28,7 @@ export function StickyNav({ activeSection, onSectionClick }: StickyNavProps) {
             {/* Brand logo (replaces "MyProof" text) */}
             <Link href="/" className="flex items-center">
               <Image
-                src="/Belfiore logo.png"     // put your logo file in /public (e.g., public/myproof-logo.svg)
+                src="/Doubles-Logo.png"     // put your logo file in /public (e.g., public/myproof-logo.svg)
                 alt="MyProof"
                 width={150}
                 height={70}
