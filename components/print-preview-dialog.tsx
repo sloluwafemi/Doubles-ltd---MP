@@ -209,7 +209,7 @@ export function PrintPreviewDialog({ open, onOpenChange, receipt, settings }: Pr
             <div className="text-center">
               <div className="h-10 flex items-end justify-center">
                 <div className="font-semibold uppercase tracking-wider">
-                  {settings?.signatureRight || "BELFIORE"}
+                  {settings?.signatureRight || "Double Ltd"}
                 </div>
               </div>
               <div className="border-t border-gray-400 pt-2">
