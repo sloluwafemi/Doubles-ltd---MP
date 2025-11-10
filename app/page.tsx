@@ -55,7 +55,7 @@ export default function MyProofApp() {
           <div className="text-center space-y-4">
             <div className="w-8 h-8 border-2 border-[#7C3AED] border-t-transparent rounded-full animate-spin mx-auto"></div>
             <div className="text-lg font-medium text-foreground">Loading MyProof...</div>
-            <div className="text-sm text-muted-foreground">Belfiore Medical Aesthetics</div>
+            <div className="text-sm text-muted-foreground">Doubles Limited</div>
           </div>
         </div>
       </ThemeProvider>
