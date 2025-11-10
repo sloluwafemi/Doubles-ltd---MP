@@ -181,7 +181,7 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
     }
 
     const tryLoadLogo = async () => {
-      const candidates = ["/Belfiore logo.png"]
+      const candidates = ["/Doubles-Logo.png"]
       for (const p of candidates) {
         try {
           const dataUrl = await fetchDataUrl(p)
@@ -344,19 +344,19 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
           <div className="text-center mb-6">
             <div className="flex justify-center">
              <img
-  src="/Belfiore-logo.png"  /* canonical; keep the file as well */
+  src="/Doubles-Logo.png"  /* canonical; keep the file as well */
   onError={(e) => {
     // fallbacks for legacy paths/casing/spaces
     const img = e.currentTarget as HTMLImageElement
     const fallbacks = [
-      "/belfiore logo.png",
-      "/Belfiore logo.png",
-      "/Belfiore-logo.png",
+      "/logo.png",
+      "/logo.png",
+      "/logo.png",
     ]
     const next = fallbacks.shift()
     if (next) img.src = next
   }}
-  alt={settings?.businessName || "BEL FIORE"}
+  alt={settings?.businessName || "Doubles Limited"}
   width={200}
   height={48}
   style={{ height: 48, width: "auto" }}
