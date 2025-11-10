@@ -88,28 +88,7 @@ export function PrintPreviewDialog({ open, onOpenChange, receipt, settings }: Pr
           <DialogTitle>Preview</DialogTitle>
         </DialogHeader>
 
-        {/* Action row */}
-        <div className="mb-4 flex justify-end gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={handleSendEmail}
-            disabled={emailSending}
-            title="Send receipt via email"
-          >
-            {emailSending ? "Preparing…" : "Send via Email"}
-          </Button>
-
-          <Button
-            type="button"
-            variant="outline"
-            onClick={handleShareWhatsApp}
-            disabled={sharing}
-            title="Share receipt via WhatsApp"
-          >
-            {sharing ? "Preparing…" : "Share to WhatsApp"}
-          </Button>
-        </div>
+        {/* NOTE: Action row removed as requested */}
 
         <div
           id="print-area"
@@ -121,27 +100,26 @@ export function PrintPreviewDialog({ open, onOpenChange, receipt, settings }: Pr
             {/* Logo */}
             <div className="flex justify-center">
               <img
-  src="/Belfiore-logo.png"  /* canonical; keep the file as well */
-  onError={(e) => {
-    // fallbacks for legacy paths/casing/spaces
-    const img = e.currentTarget as HTMLImageElement
-    const fallbacks = [
-      "/belfiore logo.png",
-      "/Belfiore logo.png",
-      "/Belfiore-logo.png",
-    ]
-    const next = fallbacks.shift()
-    if (next) img.src = next
-  }}
-  alt={settings?.businessName || "BEL FIORE"}
-  width={200}
-  height={48}
-  style={{ height: 48, width: "auto" }}
-  crossOrigin="anonymous"
-  decoding="sync"
-  loading="eager"
-/>
-
+                src="/Belfiore-logo.png"  /* canonical; keep the file as well */
+                onError={(e) => {
+                  // fallbacks for legacy paths/casing/spaces
+                  const img = e.currentTarget as HTMLImageElement
+                  const fallbacks = [
+                    "/belfiore logo.png",
+                    "/Belfiore logo.png",
+                    "/Belfiore-logo.png",
+                  ]
+                  const next = fallbacks.shift()
+                  if (next) img.src = next
+                }}
+                alt={settings?.businessName || "BEL FIORE"}
+                width={200}
+                height={48}
+                style={{ height: 48, width: "auto" }}
+                crossOrigin="anonymous"
+                decoding="sync"
+                loading="eager"
+              />
             </div>
             <div className="text-sm mt-2">
               <div>Receipt No: {receipt.receiptNo}</div>
@@ -152,7 +130,7 @@ export function PrintPreviewDialog({ open, onOpenChange, receipt, settings }: Pr
 
           {/* Client Info */}
           <div className="mb-6">
-            <div className="font-semibold">Client's Name & Address:</div>
+            <div className="font-semibold">Client&apos;s Name & Address:</div>
             <div>{receipt.clientName}</div>
             {receipt.clientAddress && <div>{receipt.clientAddress}</div>}
             {receipt.clientPhone && <div>Phone: {receipt.clientPhone}</div>}
