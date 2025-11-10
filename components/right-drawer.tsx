@@ -100,7 +100,7 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
   const buildTextSummary = () => {
     const lines: string[] = []
     lines.push("-----------------------------------")
-    lines.push("BELFIORE MEDICAL AESTHETICS")
+    lines.push("DOUBLES LIMITED")
     lines.push("RECEIPT SUMMARY")
     lines.push("-----------------------------------")
     lines.push(`Receipt No: ${receipt.receiptNo || "-"}`)
@@ -118,8 +118,8 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
     lines.push(`Discount: ${formatCurrencyNGN(totals.discount || 0)}`)
     lines.push(`Total Amount: ${formatCurrencyNGN(totals.total)}`)
     lines.push("-----------------------------------")
-    lines.push("For enquiries: info@belfiore.ng")
-    lines.push("Thank you for your business!")
+    lines.push("For enquiries, call: 07068808012")
+    lines.push("Thank you for doing business with us!")
     return lines.join("\n")
   }
 
@@ -289,7 +289,7 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
 
     doc.setFont("helvetica", "bold")
     doc.setFontSize(12)
-    doc.text("BELFIORE", sigX + sigBlockWidth / 2, sy, { align: "center" })
+    doc.text("Double Ltd", sigX + sigBlockWidth / 2, sy, { align: "center" })
     sy += 8
 
     doc.setDrawColor(160)
@@ -298,7 +298,7 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
 
     doc.setFont("helvetica", "normal")
     doc.setFontSize(11)
-    doc.text("For: BELFIORE", sigX + sigBlockWidth / 2, sy, { align: "center" })
+    doc.text("For: Doubles Ltd", sigX + sigBlockWidth / 2, sy, { align: "center" })
 
     const filename = `Receipt_${receipt.receiptNo || "myproof"}.pdf`
     doc.save(filename)
@@ -464,11 +464,11 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
             <div className="text-center">
               <div className="h-10 flex items-end justify-center">
                 <div className="font-semibold uppercase tracking-wider">
-                  {settings?.signatureRight || "BELFIORE"}
+                  {settings?.signatureRight || "Doubles Ltd"}
                 </div>
               </div>
               <div className="border-t border-gray-400 pt-2">
-                <div>For: {settings?.businessName || "BEL FIORE"}</div>
+                <div>For: {settings?.businessName || "Doubles Limited"}</div>
               </div>
             </div>
           </div>
