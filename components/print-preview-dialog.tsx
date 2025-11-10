@@ -121,7 +121,7 @@ export function PrintPreviewDialog({ open, onOpenChange, receipt, settings }: Pr
             {/* Logo */}
             <div className="flex justify-center">
               <img
-  src="/belfiore-logo.png"  /* canonical; keep the file as well */
+  src="/Belfiore-logo.png"  /* canonical; keep the file as well */
   onError={(e) => {
     // fallbacks for legacy paths/casing/spaces
     const img = e.currentTarget as HTMLImageElement
