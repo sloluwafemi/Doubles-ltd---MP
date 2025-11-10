@@ -67,8 +67,8 @@ export function loadSettings(): Settings {
   return settings
     ? JSON.parse(settings)
     : {
-        businessName: "BEL FIORE",
-        logoText: "BEL FIORE by Dr. Uju Rapu",
+        businessName: "Doubles Limited",
+        logoText: "Doubles Limited",
         branches: ["Lekki", "VI", "Ikoyi"],
         staff: ["Jane Doe", "Emeka Obi"],
         defaultVatPercent: 0,
