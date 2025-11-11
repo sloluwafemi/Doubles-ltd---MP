@@ -13,7 +13,7 @@ interface ItemsTableProps {
   serviceCatalog: Array<{ name: string; defaultPrice: number }>
 }
 
-export function ItemsTable({ items, onItemsChange, serviceCatalog }: ItemsTableProps) {
+export function ItemsTable({ items, onItemsChange }: ItemsTableProps) {
   const [isAdding, setIsAdding] = useState(false)
 
   const addItem = async () => {
@@ -23,7 +23,7 @@ export function ItemsTable({ items, onItemsChange, serviceCatalog }: ItemsTableP
     const newItem: LineItem = {
       id: Date.now().toString(),
       description: "",
-      qty: 1,
+      qty: 0,                 // ⬅️ start blank (shows placeholder "0")
       unitPrice: 0,
       discountType: "percent",
       discountValue: 0,
@@ -102,15 +102,19 @@ export function ItemsTable({ items, onItemsChange, serviceCatalog }: ItemsTableP
                   />
                 </TableCell>
 
-                {/* Qty */}
+                {/* Qty — behave like Unit Price (invisible zero w/ placeholder) */}
                 <TableCell>
                   <Input
                     id="qty"
-                    inputMode="numeric"
                     type="number"
-                    min="1"
-                    value={item.qty}
-                    onChange={(e) => updateItem(item.id, { qty: Math.max(1, Number.parseInt(e.target.value) || 1) })}
+                    inputMode="numeric"
+                    value={item.qty === 0 ? "" : item.qty}
+                    onChange={(e) => {
+                      const v = e.target.value.trim()
+                      const parsed = Number.parseInt(v === "" ? "0" : v, 10)
+                      updateItem(item.id, { qty: Number.isFinite(parsed) ? parsed : 0 })
+                    }}
+                    placeholder="0"
                     className="w-16 text-center focus-visible:ring-1 focus-visible:ring-[#7C3AED]"
                   />
                 </TableCell>
