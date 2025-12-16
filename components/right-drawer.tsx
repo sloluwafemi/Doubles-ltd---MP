@@ -118,7 +118,7 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
     lines.push(`Discount: ${formatCurrencyNGN(totals.discount || 0)}`)
     lines.push(`Total Amount: ${formatCurrencyNGN(totals.total)}`)
     lines.push("-----------------------------------")
-    lines.push("For enquiries, call: 07068808012")
+    lines.push("For enquiries call: 07068808012")
     lines.push("Thank you for doing business with us!")
     return lines.join("\n")
   }
@@ -283,13 +283,20 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
     }
 
     const sigTop = Math.max(y + 40, pageHeight - margin - 90)
+
+    // ✅ ADDED: Bottom-left contact details (matches the blank circled area)
+    doc.setFont("helvetica", "normal")
+    doc.setFontSize(11)
+    doc.text("Phone: 07068808012", margin, sigTop)
+    doc.text("Email: salawusaheed5@gmail.com", margin, sigTop + 16)
+
     const sigBlockWidth = 240
     const sigX = pageWidth - margin - sigBlockWidth
     let sy = sigTop
 
     doc.setFont("helvetica", "bold")
     doc.setFontSize(12)
-    doc.text("Double Ltd", sigX + sigBlockWidth / 2, sy, { align: "center" })
+    doc.text("Doubles Ltd", sigX + sigBlockWidth / 2, sy, { align: "center" })
     sy += 8
 
     doc.setDrawColor(160)
@@ -343,28 +350,27 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
           {/* Header (logo + meta) */}
           <div className="text-center mb-6">
             <div className="flex justify-center">
-             <img
-  src="/Doubles-Logo.png"  /* canonical; keep the file as well */
-  onError={(e) => {
-    // fallbacks for legacy paths/casing/spaces
-    const img = e.currentTarget as HTMLImageElement
-    const fallbacks = [
-      "/logo.png",
-      "/logo.png",
-      "/logo.png",
-    ]
-    const next = fallbacks.shift()
-    if (next) img.src = next
-  }}
-  alt={settings?.businessName || "Doubles Limited"}
-  width={200}
-  height={48}
-  style={{ height: 48, width: "auto" }}
-  crossOrigin="anonymous"
-  decoding="sync"
-  loading="eager"
-/>
-
+              <img
+                src="/Doubles-Logo.png" /* canonical; keep the file as well */
+                onError={(e) => {
+                  // fallbacks for legacy paths/casing/spaces
+                  const img = e.currentTarget as HTMLImageElement
+                  const fallbacks = [
+                    "/logo.png",
+                    "/logo.png",
+                    "/logo.png",
+                  ]
+                  const next = fallbacks.shift()
+                  if (next) img.src = next
+                }}
+                alt={settings?.businessName || "Doubles Ltd"}
+                width={200}
+                height={48}
+                style={{ height: 48, width: "auto" }}
+                crossOrigin="anonymous"
+                decoding="sync"
+                loading="eager"
+              />
             </div>
             <div className="text-sm mt-2">
               <div>Receipt No: {receipt.receiptNo}</div>
@@ -468,7 +474,7 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
                 </div>
               </div>
               <div className="border-t border-gray-400 pt-2">
-                <div>For: {settings?.businessName || "Doubles Limited"}</div>
+                <div>For: {settings?.businessName || "Doubles Ltd"}</div>
               </div>
             </div>
           </div>
