@@ -2,7 +2,7 @@
 
 import { createReceipt, updateReceipt } from "@/lib/backend"
 import { useState, useEffect } from "react"
-import { useRouter } from "next/navigation" // ✅ NEW
+import { useRouter } from "next/navigation"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -20,7 +20,7 @@ import { loadSettings, saveDraft, loadDraft, clearDraft } from "@/lib/storage"
 import { useToast } from "@/hooks/use-toast"
 
 export function ReceiptForm() {
-  const router = useRouter() // ✅ NEW
+  const router = useRouter()
   const { toast } = useToast()
   const [settings] = useState(() => loadSettings())
 
@@ -41,6 +41,12 @@ export function ReceiptForm() {
   const [clientEmail, setClientEmail] = useState("")
   const [clientId, setClientId] = useState("")
 
+  // ✅ NEW: Bank details (editable per receipt)
+  const [bankName, setBankName] = useState("")
+  const [accountNumber, setAccountNumber] = useState("")
+  const [accountName, setAccountName] = useState("")
+  const [showAccDialog, setShowAccDialog] = useState(false)
+
   // Items and totals
   const [items, setItems] = useState<LineItem[]>([])
   const [receiptDiscountValue, setReceiptDiscountValue] = useState(0)
@@ -59,7 +65,7 @@ export function ReceiptForm() {
   // UI state
   const [showPrintPreview, setShowPrintPreview] = useState(false)
   const [showRestoreDraft, setShowRestoreDraft] = useState(false)
-  const [sending, setSending] = useState(false) // ⬅️ added
+  const [sending, setSending] = useState(false)
 
   // Computed totals
   const totals = computeTotals(items, receiptDiscountValue, receiptDiscountType, vatPercent)
@@ -100,6 +106,12 @@ export function ReceiptForm() {
       setClientEmail(r.clientEmail || "")
       setClientId(r.clientId || "")
       setItems(r.items || [])
+
+      // ✅ NEW: load bank details when editing an existing receipt
+      setBankName(r.bankName || "")
+      setAccountNumber(r.accountNumber || "")
+      setAccountName(r.accountName || "")
+
       if (typeof r.vat === "number" && typeof r.subtotal === "number" && r.subtotal > 0) {
         setVatPercent(Math.round((r.vat / r.subtotal) * 100))
       } else {
@@ -130,6 +142,13 @@ export function ReceiptForm() {
     setClientPhone("")
     setClientEmail("")
     setClientId("")
+
+    // ✅ NEW: reset bank details
+    setBankName("")
+    setAccountNumber("")
+    setAccountName("")
+    setShowAccDialog(false)
+
     setItems([])
     setReceiptDiscountValue(0)
     setReceiptDiscountType("percent")
@@ -161,6 +180,12 @@ export function ReceiptForm() {
               clientPhone,
               clientEmail,
               clientId,
+
+              // ✅ NEW: include bank details in draft
+              bankName,
+              accountNumber,
+              accountName,
+
               items,
               receiptDiscountValue,
               receiptDiscountType,
@@ -232,6 +257,12 @@ export function ReceiptForm() {
     clientPhone,
     clientEmail,
     clientId,
+
+    // ✅ NEW: dependencies
+    bankName,
+    accountNumber,
+    accountName,
+
     receiptDiscountValue,
     receiptDiscountType,
     vatPercent,
@@ -256,6 +287,12 @@ export function ReceiptForm() {
       setClientPhone(draft.clientPhone || "")
       setClientEmail(draft.clientEmail || "")
       setClientId(draft.clientId || "")
+
+      // ✅ NEW: resume bank details
+      setBankName(draft.bankName || "")
+      setAccountNumber(draft.accountNumber || "")
+      setAccountName(draft.accountName || "")
+
       setItems(draft.items || [])
       setReceiptDiscountValue(draft.receiptDiscountValue || 0)
       setReceiptDiscountType(draft.receiptDiscountType || "percent")
@@ -281,6 +318,12 @@ export function ReceiptForm() {
       setClientPhone(draft.clientPhone || "")
       setClientEmail(draft.clientEmail || "")
       setClientId(draft.clientId || "")
+
+      // ✅ NEW: restore bank details
+      setBankName(draft.bankName || "")
+      setAccountNumber(draft.accountNumber || "")
+      setAccountName(draft.accountName || "")
+
       setItems(draft.items || [])
       setReceiptDiscountValue(draft.receiptDiscountValue || 0)
       setReceiptDiscountType(draft.receiptDiscountType || "percent")
@@ -414,29 +457,48 @@ export function ReceiptForm() {
       </div>
 
       {/* Sticky Bottom Bar */}
-      <div className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-sm border-t border-neutral-200 p-4">
-        <div className="max-w-5xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-6 text-sm">
-            <div>
+      <div className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-sm border-t border-neutral-200 p-3 sm:p-4">
+        <div className="max-w-5xl mx-auto flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2 sm:gap-4">
+          {/* ✅ Mobile totals stay inside frame */}
+          <div className="flex items-center justify-between md:justify-start gap-2 sm:gap-6 text-[11px] sm:text-sm w-full md:w-auto">
+            <div className="min-w-0">
               <span className="text-muted-foreground">TOTAL: </span>
               <span className="font-semibold">{formatCurrencyNGN(totals.total)}</span>
             </div>
-            <div>
+            <div className="min-w-0">
               <span className="text-muted-foreground">RECEIVED: </span>
               <span className="font-semibold">{formatCurrencyNGN(amountReceived)}</span>
             </div>
-            <div>
+            <div className="min-w-0">
               <span className="text-muted-foreground">BALANCE: </span>
               <span className={`font-semibold ${balance > 0 ? "text-red-600" : "text-green-600"}`}>
                 {formatCurrencyNGN(balance)}
               </span>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={() => setShowPrintPreview(true)} disabled={!isValid}>
-              <Printer className="w-4 h-4 mr-2" />
+
+          {/* ✅ Mobile buttons: 4 columns, no overflow */}
+          <div className="grid grid-cols-4 gap-2 w-full md:w-auto md:flex md:items-center md:gap-2">
+            <Button
+              variant="outline"
+              onClick={() => setShowPrintPreview(true)}
+              disabled={!isValid}
+              className="px-2 text-[11px] sm:text-sm"
+            >
+              {/* Icon hidden on mobile (allowed) */}
+              <Printer className="w-4 h-4 mr-2 hidden sm:inline-block" />
               Preview
             </Button>
+
+            <Button
+              variant="outline"
+              onClick={() => setShowAccDialog(true)}
+              disabled={sending}
+              className="px-2 text-[11px] sm:text-sm"
+            >
+              Acc dets
+            </Button>
+
             <Button
               variant="outline"
               onClick={() => {
@@ -449,6 +511,9 @@ export function ReceiptForm() {
                   clientPhone,
                   clientEmail,
                   clientId,
+                  bankName,
+                  accountNumber,
+                  accountName,
                   items,
                   receiptDiscountValue,
                   receiptDiscountType,
@@ -463,15 +528,17 @@ export function ReceiptForm() {
                 toast({ title: "Draft saved successfully" })
               }}
               disabled={!clientName && items.length === 0}
+              className="px-2 text-[11px] sm:text-sm"
             >
               Save Draft
             </Button>
+
             <Button
-              className="bg-[#7C3AED] hover:bg-[#7C3AED]/90"
+              className="bg-[#7C3AED] hover:bg-[#7C3AED]/90 px-2 text-[11px] sm:text-sm"
               disabled={!isValid || sending}
               onClick={async () => {
                 try {
-                  setSending(true) // start "Sending…" state
+                  setSending(true)
                   const payload = {
                     date,
                     clientName,
@@ -479,6 +546,9 @@ export function ReceiptForm() {
                     clientPhone,
                     clientEmail,
                     clientId,
+                    bankName,
+                    accountNumber,
+                    accountName,
                     items,
                     subtotal: totals.subtotal,
                     discount: totals.discount,
@@ -496,7 +566,7 @@ export function ReceiptForm() {
                     await updateReceipt(editingId, payload)
                     toast({ title: "Receipt updated on Receipt History" })
                     resetForm()
-                    router.push("/receipts") // ✅ navigate back to history after update
+                    router.push("/receipts")
                   } else {
                     const { receiptNo } = await createReceipt(payload)
                     setReceiptNo(receiptNo)
@@ -513,7 +583,7 @@ export function ReceiptForm() {
                     variant: "destructive",
                   })
                 } finally {
-                  setSending(false) // stop "Sending…" state
+                  setSending(false)
                 }
               }}
             >
@@ -522,6 +592,54 @@ export function ReceiptForm() {
           </div>
         </div>
       </div>
+
+      {/* ✅ NEW: Account Details Dialog */}
+      <Dialog open={showAccDialog} onOpenChange={setShowAccDialog}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Account Details (optional)</DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="bankName">Bank Name</Label>
+              <Input
+                id="bankName"
+                value={bankName}
+                onChange={(e) => setBankName(e.target.value)}
+                placeholder="e.g. GTBank"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="accountNumber">Account Number</Label>
+              <Input
+                id="accountNumber"
+                inputMode="numeric"
+                value={accountNumber}
+                onChange={(e) => setAccountNumber(e.target.value)}
+                placeholder="e.g. 0123456789"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="accountName">Account Name</Label>
+              <Input
+                id="accountName"
+                value={accountName}
+                onChange={(e) => setAccountName(e.target.value)}
+                placeholder="e.g. Doubles Limited"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="outline" onClick={() => setShowAccDialog(false)}>
+                Done
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Print Preview Dialog */}
       <PrintPreviewDialog
@@ -537,6 +655,9 @@ export function ReceiptForm() {
           clientPhone,
           clientEmail,
           clientId,
+          bankName,
+          accountNumber,
+          accountName,
           items,
           totals,
           amountReceived,
