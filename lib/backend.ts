@@ -21,6 +21,12 @@ export type ReceiptPayload = {
   clientPhone?: string
   clientEmail?: string
   clientId?: string
+
+  // ✅ NEW (bank details)
+  bankName?: string
+  accountNumber?: string
+  accountName?: string
+
   items: LineItem[]
   subtotal: number
   discount: number
@@ -44,6 +50,12 @@ export type ReceiptRow = {
   clientPhone?: string
   clientEmail?: string
   clientId?: string
+
+  // ✅ NEW (bank details)
+  bankName?: string
+  accountNumber?: string
+  accountName?: string
+
   items: LineItem[]
   subtotal: number
   discount: number
