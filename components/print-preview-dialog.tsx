@@ -22,6 +22,12 @@ export function PrintPreviewDialog({ open, onOpenChange, receipt, settings }: Pr
   const [sharing, setSharing] = useState(false)
   const [emailSending, setEmailSending] = useState(false)
 
+  // ✅ NEW: Bank details presence
+  const hasBankDetails =
+    Boolean(receipt?.bankName?.trim?.()) ||
+    Boolean(receipt?.accountNumber?.trim?.()) ||
+    Boolean(receipt?.accountName?.trim?.())
+
   // --- Share to WhatsApp (as PNG) ---
   const handleShareWhatsApp = async () => {
     if (!printRef.current) return
@@ -112,7 +118,7 @@ export function PrintPreviewDialog({ open, onOpenChange, receipt, settings }: Pr
                   const next = fallbacks.shift()
                   if (next) img.src = next
                 }}
-                alt={settings?.businessName || "BEL FIORE"}
+                alt={settings?.businessName || "Doubles Limited"}
                 width={200}
                 height={48}
                 style={{ height: 48, width: "auto" }}
@@ -136,6 +142,16 @@ export function PrintPreviewDialog({ open, onOpenChange, receipt, settings }: Pr
             {receipt.clientPhone && <div>Phone: {receipt.clientPhone}</div>}
             {receipt.clientEmail && <div>Email: {receipt.clientEmail}</div>}
           </div>
+
+          {/* ✅ NEW: Account Details (optional, per receipt) */}
+          {hasBankDetails && (
+            <div className="mb-6">
+              <div className="font-semibold">Account Details:</div>
+              {receipt.bankName && <div>Bank: {receipt.bankName}</div>}
+              {receipt.accountNumber && <div>Account No: {receipt.accountNumber}</div>}
+              {receipt.accountName && <div>Account Name: {receipt.accountName}</div>}
+            </div>
+          )}
 
           {/* Items Table */}
           <table className="w-full border-collapse border border-gray-300 mb-6">
@@ -209,7 +225,7 @@ export function PrintPreviewDialog({ open, onOpenChange, receipt, settings }: Pr
             <div className="text-center">
               <div className="h-10 flex items-end justify-center">
                 <div className="font-semibold uppercase tracking-wider">
-                  {settings?.signatureRight || "Double Ltd"}
+                  {settings?.signatureRight || "Doubles Ltd"}
                 </div>
               </div>
               <div className="border-t border-gray-400 pt-2">
