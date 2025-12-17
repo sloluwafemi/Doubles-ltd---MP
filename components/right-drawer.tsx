@@ -96,6 +96,12 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
   const isIOS = /iP(hone|od|ad)/i.test(ua)
   const isAndroid = /Android/i.test(ua)
 
+  // ✅ NEW: Bank details presence
+  const hasBankDetails =
+    Boolean((receipt as any).bankName?.trim?.()) ||
+    Boolean((receipt as any).accountNumber?.trim?.()) ||
+    Boolean((receipt as any).accountName?.trim?.())
+
   // ---- Build your approved text summary
   const buildTextSummary = () => {
     const lines: string[] = []
@@ -117,6 +123,16 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
     lines.push(`Subtotal: ${formatCurrencyNGN(totals.subtotal)}`)
     lines.push(`Discount: ${formatCurrencyNGN(totals.discount || 0)}`)
     lines.push(`Total Amount: ${formatCurrencyNGN(totals.total)}`)
+
+    // ✅ NEW: include bank details (only if present)
+    if (hasBankDetails) {
+      lines.push("-----------------------------------")
+      lines.push("ACCOUNT DETAILS:")
+      if ((receipt as any).bankName) lines.push(`Bank: ${(receipt as any).bankName}`)
+      if ((receipt as any).accountNumber) lines.push(`Account No: ${(receipt as any).accountNumber}`)
+      if ((receipt as any).accountName) lines.push(`Account Name: ${(receipt as any).accountName}`)
+    }
+
     lines.push("-----------------------------------")
     lines.push("For enquiries call: 07068808012")
     lines.push("Thank you for doing business with us!")
@@ -225,6 +241,28 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
       doc.text(l, margin, y)
       y += 16
     })
+
+    // ✅ NEW: Bank details block (only if present)
+    if (hasBankDetails) {
+      y += 6
+      doc.setFont("helvetica", "bold")
+      doc.text("Account Details:", margin, y)
+      y += 16
+      doc.setFont("helvetica", "normal")
+      if ((receipt as any).bankName) {
+        doc.text(`Bank: ${(receipt as any).bankName}`, margin, y)
+        y += 16
+      }
+      if ((receipt as any).accountNumber) {
+        doc.text(`Account No: ${(receipt as any).accountNumber}`, margin, y)
+        y += 16
+      }
+      if ((receipt as any).accountName) {
+        doc.text(`Account Name: ${(receipt as any).accountName}`, margin, y)
+        y += 16
+      }
+    }
+
     y += 6
 
     autoTable(doc, {
@@ -391,6 +429,16 @@ export function RightDrawer({ open, onOpenChange, receipt }: RightDrawerProps) {
             {receipt.clientEmail && <div>Email: {receipt.clientEmail}</div>}
             {receipt.clientId && <div>Client ID / MRN: {receipt.clientId}</div>}
           </div>
+
+          {/* ✅ NEW: Account Details section */}
+          {hasBankDetails && (
+            <div className="mb-6">
+              <div className="font-semibold">Account Details:</div>
+              {(receipt as any).bankName && <div>Bank: {(receipt as any).bankName}</div>}
+              {(receipt as any).accountNumber && <div>Account No: {(receipt as any).accountNumber}</div>}
+              {(receipt as any).accountName && <div>Account Name: {(receipt as any).accountName}</div>}
+            </div>
+          )}
 
           {/* Items Table */}
           <div className="border rounded-lg overflow-hidden overflow-x-auto mb-6">
