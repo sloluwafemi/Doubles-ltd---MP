@@ -107,7 +107,7 @@ export function SettingsForm() {
                 id="logoText"
                 value={settings.logoText}
                 onChange={(e) => updateSettings({ logoText: e.target.value })}
-                placeholder="BEL FIORE by Dr. Uju Rapu"
+                placeholder="Doubles"
               />
             </div>
           </div>
